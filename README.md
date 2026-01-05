@@ -1,1 +1,192 @@
-# ai-agent
+# Kaizen AI Agent
+
+AI Assistant built with FastAPI, Pydantic AI, and Gemini API.
+
+## Features
+
+- **Football Knowledge Assistant**: Answers questions about football formations, tactics, and general knowledge
+- **Training Methodology Guidance**: Provides training advice and best practices
+- **Tactical Analysis**: Explains tactical concepts and strategies
+- **Real-time Chat Interface**: WebSocket and REST API support for interactive conversations
+- **Google Search Integration**: Uses Gemini API with Google Search grounding for up-to-date information
+
+
+## Setup
+
+### 1. Get Your Gemini API Key
+
+1. Visit [Google AI Studio](https://aistudio.google.com/app/apikey)
+2. Sign in with your Google account
+3. Click "Create API Key"
+4. Copy the API key (starts with `AIzaSy...`)
+
+
+### 2. Configure Environment Variables
+
+Create a `.env` file in the root directory:
+
+```env
+GEMINI_API_KEY=your_gemini_api_key_here
+GEMINI_MODEL=gemini-2.5-flash
+GEMINI_LIVE_MODEL=gemini-2.5-flash-native-audio-preview-09-2025
+GEMINI_API_VERSION=v1alpha
+GEMINI_LIVE_API_VERSION=v1beta
+API_HOST=0.0.0.0
+API_PORT=8000
+DEBUG=True
+```
+
+**Replace `your_gemini_api_key_here` with your actual API key**
+
+### 3. Create and Activate Virtual Environment
+
+It's recommended to use a virtual environment to isolate project dependencies.
+
+**On Windows:**
+```bash
+python -m venv venv
+venv\Scripts\activate
+```
+
+**On macOS/Linux:**
+```bash
+python3 -m venv venv
+source venv/bin/activate
+```
+
+You should see `(venv)` in your terminal prompt when activated.
+
+### 4. Install Dependencies
+
+With your virtual environment activated, install the required packages:
+
+```bash
+pip install -r requirements.txt
+```
+
+### 5. Run the Application
+
+```bash
+# From the root directory
+uvicorn app.main:app --reload
+```
+
+Or use Python directly:
+
+```bash
+python -m app.main
+```
+
+The API will be available at `http://localhost:8000/static/index.html`
+The Live API will be available at `http://localhost:8000/static/live-chat.html`
+
+### 6. Test the API
+
+**Use the interactive docs**
+- Open: http://localhost:8000/docs
+- Try the endpoints interactively
+
+## API Endpoints
+
+### REST API
+
+- `POST /api/ai-agent/query` - Main query endpoint (central dispatcher that routes to appropriate logic)
+- `POST /api/ai-agent/navigate` - Process navigation commands
+- `GET /api/ai-agent/available-routes` - Get all navigable routes with descriptions
+- `POST /api/ai-agent/upload` - Upload and ingest files (Excel/Text) into RAG system
+- `GET /api/ai-agent/health` - Health check endpoint
+
+**Legacy Endpoints** (route to main query dispatcher):
+- `POST /api/ai-agent/football-query` - Football-specific queries
+- `POST /api/ai-agent/training-advice` - Training methodology queries
+- `POST /api/ai-agent/tactical-analysis` - Tactical analysis queries
+- `POST /api/ai-agent/context-aware-query` - Context-aware queries
+
+### WebSocket
+
+- `WS /ws/ai-agent` - Real-time text chat via WebSocket
+- `WS /ws/live-chat` - Real-time audio/text chat with Live API (bidirectional audio streaming)
+
+## Frontend
+
+Open `frontend/index.html` in a browser, or serve it through the API (static files are served at `/static/`).
+
+To test the frontend:
+
+1. Make sure the backend is running
+2. Open `frontend/index.html` in a browser
+3. The frontend will connect to the backend API at the same origin
+
+## Example Usage
+
+### Using REST API
+
+```bash
+curl -X POST "http://localhost:8000/api/ai-agent/query" \
+  -H "Content-Type: application/json" \
+  -d '{"message": "What is offside in football?"}'
+```
+
+### Using WebSocket
+
+```javascript
+const ws = new WebSocket('ws://localhost:8000/ws/ai-agent');
+
+ws.onmessage = (event) => {
+  const data = JSON.parse(event.data);
+  console.log(data);
+};
+
+ws.send(JSON.stringify({
+  type: 'text',
+  content: 'What is a 4-3-3 formation?'
+}));
+```
+
+## Project Structure
+
+```
+ai-agent/
+├── app/
+│   ├── __init__.py
+│   ├── main.py                 # FastAPI app entry point
+│   ├── config.py               # Configuration and environment settings
+│   ├── core/
+│   │   ├── __init__.py
+│   │   ├── agent.py           # Pydantic AI agent (brain of the system)
+│   │   ├── tools.py           # Tool definitions (search, RAG, navigation)
+│   │   └── prompts.py         # System prompts
+│   ├── services/
+│   │   ├── __init__.py
+│   │   ├── gemini_service.py  # Gemini API integration (internet search)
+│   │   ├── live_service.py    # Gemini Live API (real-time audio)
+│   │   └── rag_service.py     # RAG service (file-based retrieval)
+│   ├── api/
+│   │   ├── __init__.py
+│   │   ├── routes.py          # REST API endpoints
+│   │   └── websocket.py       # WebSocket endpoints (text & audio chat)
+│   ├── models/
+│   │   ├── __init__.py
+│   │   └── schemas.py         # Pydantic models (request/response schemas)
+│   └── utils/
+│       ├── __init__.py
+│       └── helpers.py         # Utility functions
+├── frontend/
+│   ├── index.html             # Main web interface (text chat)
+│   ├── app.js                 # JavaScript for REST/WebSocket
+│   ├── live-chat.html         # Live chat interface (voice + text)
+│   ├── live-chat.js           # JavaScript for Live API
+│   └── styles.css             # Styling
+├── data/
+│   └── uploads/               # Uploaded files for RAG (Excel, text)
+├── requirements.txt           # Python dependencies
+├── README.md                  # This file
+```
+
+## Technology Stack
+
+- **Backend**: FastAPI, Pydantic AI, Google Generative AI (Gemini)
+- **Frontend**: JavaScript, HTML, CSS
+- **AI Model**: Gemini 2.5 Flash 
+- **Search**: Google Search grounding via Gemini API
+
