@@ -10,17 +10,20 @@ class Settings:
     
     def __init__(self):
         # API Keys
-        self.GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "")
+        self.OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY", "")
         
         # Model Configuration
-        # Valid model names for generateContent: gemini-2.5-flash, gemini-2.5-pro, gemini-2.0-flash, gemini-1.5-flash
-        self.GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
-        # Valid model for Live API (matches Google AI Studio dashboard)
-        self.GEMINI_LIVE_MODEL: str = os.getenv("GEMINI_LIVE_MODEL", "gemini-2.5-flash-native-audio-dialog")
-        # API version for standard models (v1alpha for latest features)
-        self.GEMINI_API_VERSION: str = os.getenv("GEMINI_API_VERSION", "v1alpha")
-        # API version for Live API (must be v1beta per documentation)
-        self.GEMINI_LIVE_API_VERSION: str = os.getenv("GEMINI_LIVE_API_VERSION", "v1beta")
+        # Text/chat model used by the agent and tools
+        self.OPENAI_MODEL: str = os.getenv("OPENAI_MODEL", "gpt-4.1-mini")
+        # Realtime model for streaming audio + text
+        self.OPENAI_REALTIME_MODEL: str = os.getenv("OPENAI_REALTIME_MODEL", "gpt-realtime")
+        # Realtime voice for audio responses
+        self.OPENAI_REALTIME_VOICE: str = os.getenv("OPENAI_REALTIME_VOICE", "alloy")
+        # Audio formats for realtime input/output
+        self.OPENAI_REALTIME_INPUT_FORMAT: str = os.getenv("OPENAI_REALTIME_INPUT_FORMAT", "pcm16")
+        self.OPENAI_REALTIME_OUTPUT_FORMAT: str = os.getenv("OPENAI_REALTIME_OUTPUT_FORMAT", "pcm16")
+        # Sample rate for PCM input (Hz)
+        self.OPENAI_REALTIME_SAMPLE_RATE: int = int(os.getenv("OPENAI_REALTIME_SAMPLE_RATE", "24000"))
         
         # Server Configuration
         self.API_HOST: str = os.getenv("API_HOST", "0.0.0.0")

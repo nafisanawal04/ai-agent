@@ -1,7 +1,7 @@
 """Tool definitions for the AI agent."""
 from pydantic import BaseModel, Field
 from typing import Annotated
-from app.services.gemini_service import get_gemini_service
+from app.services.openai_service import get_openai_service
 from app.services.rag_service import get_rag_service
 import logging
 
@@ -30,7 +30,7 @@ class RAGResult(BaseModel):
 
 class NavigateInput(BaseModel):
     """Input schema for navigation tool."""
-    target_page: Annotated[str, Field(description="The page name to navigate to (e.g., 'dashboard', 'players', 'stats', 'settings')")]
+    target_page: Annotated[str, Field(description="The page name to navigate to (e.g., 'dashboard', 'players', 'stats', 'settings', 'chat')")]
 
 
 class NavigateResult(BaseModel):
@@ -43,8 +43,8 @@ async def search_tool(query: SearchInput) -> SearchResult:
     # ... existing implementation ...
     try:
         logger.info(f"Executing search tool with query: {query.query}")
-        gemini_service = get_gemini_service()
-        result = gemini_service.search(query.query)
+        openai_service = get_openai_service()
+        result = openai_service.search(query.query)
         return SearchResult(result=result)
     except Exception as e:
         logger.error(f"Error in search_tool: {str(e)}", exc_info=True)
@@ -106,7 +106,8 @@ async def navigate_tool(input: NavigateInput) -> NavigateResult:
             "players": "#players",
             "stats": "#stats",
             "statistics": "#stats",
-            "settings": "#settings"
+            "settings": "#settings",
+            "chat": "#chat"
         }
         
         route = routes.get(target)
