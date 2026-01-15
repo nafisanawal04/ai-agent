@@ -31,6 +31,8 @@ let audioChunks = [];
 let audioQueue = [];
 let isPlayingAudio = false;
 let hasShownAudioIndicator = false;
+let pendingAudioChunks = [];
+let pendingAudioMimeType = null;
 
 // Initialize
 document.addEventListener('DOMContentLoaded', () => {
@@ -78,7 +80,7 @@ function initializeVisualizer() {
     }
 }
 
-// Connect to Live API WebSocket
+// Connect to OpenAI Realtime WebSocket
 function connectToLiveAPI() {
     updateConnectionStatus('connecting', 'Connecting...');
     
@@ -86,7 +88,7 @@ function connectToLiveAPI() {
         websocket = new WebSocket(LIVE_API_WS_URL);
         
         websocket.onopen = () => {
-            console.log('Connected to Live API');
+            console.log('Connected to OpenAI Realtime');
             updateConnectionStatus('connected', 'Connected');
             statusMessage.textContent = 'Ready! Click to start recording';
         };
@@ -102,7 +104,7 @@ function connectToLiveAPI() {
         };
         
         websocket.onclose = () => {
-            console.log('Disconnected from Live API');
+            console.log('Disconnected from OpenAI Realtime');
             updateConnectionStatus('disconnected', 'Disconnected');
             statusMessage.textContent = 'Disconnected. Reconnecting...';
             
@@ -122,7 +124,7 @@ function handleServerMessage(message) {
     switch (message.type) {
         case 'connected':
             console.log('Session connected:', message.session_id);
-            addSystemMessage('Connected to Live API');
+            addSystemMessage('Connected to OpenAI Realtime');
             break;
         
         case 'setup_complete':
@@ -134,12 +136,13 @@ function handleServerMessage(message) {
             break;
         
         case 'audio':
-            handleAudioResponse(message.audio, message.mime_type);
+            bufferAudioChunk(message.audio, message.mime_type);
             break;
         
         case 'turn_complete':
             console.log('Turn complete');
             statusMessage.textContent = 'Response complete';
+            finalizeAudioResponse();
             break;
         
         case 'error':
@@ -148,6 +151,10 @@ function handleServerMessage(message) {
         
         case 'tool_call':
             addSystemMessage('Using tools...');
+            break;
+        
+        case 'transcription':
+            addMessage(message.content, 'user');
             break;
         
         default:
@@ -170,7 +177,7 @@ async function startRecording() {
         // Request microphone access with specific PCM settings
         const stream = await navigator.mediaDevices.getUserMedia({ 
             audio: {
-                sampleRate: 16000,  // 16kHz as required by Gemini
+                sampleRate: 16000,  // 16kHz PCM input for OpenAI Realtime
                 channelCount: 1,     // Mono
                 echoCancellation: true,
                 noiseSuppression: true
@@ -266,9 +273,9 @@ function stopRecording() {
         audioContext = null;
     }
     
-    // IMPORTANT: Signal to Gemini that audio stream has ended
+    // IMPORTANT: Signal to OpenAI Realtime that audio stream has ended
     if (websocket && websocket.readyState === WebSocket.OPEN) {
-        console.log('Sending audioStreamEnd signal to Gemini');
+        console.log('Sending audioStreamEnd signal to OpenAI Realtime');
         websocket.send(JSON.stringify({
             type: 'audio_stream_end'
         }));
@@ -314,41 +321,110 @@ function stopVisualizer() {
     });
 }
 
-// Handle audio response from server
-function handleAudioResponse(base64Audio, mimeType) {
+// Buffer audio response chunks from server
+function bufferAudioChunk(base64Audio, mimeType) {
     try {
-        // Decode base64 to blob
+        if (!base64Audio) return;
+
         const binaryString = atob(base64Audio);
         const bytes = new Uint8Array(binaryString.length);
         for (let i = 0; i < binaryString.length; i++) {
             bytes[i] = binaryString.charCodeAt(i);
         }
-        
-        // Check if we actually have audio data
+
         if (bytes.length === 0) {
             console.log('Empty audio data received, skipping');
             return;
         }
-        
-        const blob = new Blob([bytes], { type: mimeType || 'audio/pcm' });
-        const audioUrl = URL.createObjectURL(blob);
-        
-        // Add to queue and auto-play (no visible controls needed)
-        audioQueue.push(audioUrl);
-        
-        // Show indicator only ONCE per response (not for every chunk)
-        if (!hasShownAudioIndicator) {
-            addSystemMessage('🔊 Playing audio response...');
-            hasShownAudioIndicator = true;
-        }
-        
-        if (!isPlayingAudio) {
-            playNextAudio();
-        }
-        
+
+        pendingAudioChunks.push(bytes);
+        pendingAudioMimeType = mimeType || pendingAudioMimeType || 'audio/pcm;rate=24000';
+
     } catch (error) {
         console.error('Error handling audio response:', error);
         addSystemMessage('Error playing audio response', true);
+    }
+}
+
+// Finalize buffered audio into a single WAV and enqueue playback
+function finalizeAudioResponse() {
+    if (!pendingAudioChunks.length) {
+        return;
+    }
+
+    const pcmBytes = concatUint8Arrays(pendingAudioChunks);
+    const sampleRate = getSampleRateFromMime(pendingAudioMimeType) || 24000;
+    const wavBlob = createWavBlob(pcmBytes, sampleRate);
+    const audioUrl = URL.createObjectURL(wavBlob);
+
+    audioQueue.push(audioUrl);
+    pendingAudioChunks = [];
+    pendingAudioMimeType = null;
+
+    if (!hasShownAudioIndicator) {
+        addSystemMessage('🔊 Playing audio response...');
+        hasShownAudioIndicator = true;
+    }
+
+    if (!isPlayingAudio) {
+        playNextAudio();
+    }
+}
+
+function concatUint8Arrays(chunks) {
+    const totalLength = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+    const result = new Uint8Array(totalLength);
+    let offset = 0;
+    for (const chunk of chunks) {
+        result.set(chunk, offset);
+        offset += chunk.length;
+    }
+    return result;
+}
+
+function getSampleRateFromMime(mimeType) {
+    if (!mimeType) return null;
+    const match = /rate=(\d+)/.exec(mimeType);
+    return match ? parseInt(match[1], 10) : null;
+}
+
+function createWavBlob(pcmBytes, sampleRate) {
+    const numChannels = 1;
+    const bitsPerSample = 16;
+    const blockAlign = numChannels * bitsPerSample / 8;
+    const byteRate = sampleRate * blockAlign;
+    const dataSize = pcmBytes.length;
+
+    const buffer = new ArrayBuffer(44);
+    const view = new DataView(buffer);
+
+    // RIFF header
+    writeString(view, 0, 'RIFF');
+    view.setUint32(4, 36 + dataSize, true);
+    writeString(view, 8, 'WAVE');
+    // fmt subchunk
+    writeString(view, 12, 'fmt ');
+    view.setUint32(16, 16, true); // PCM
+    view.setUint16(20, 1, true);  // audio format
+    view.setUint16(22, numChannels, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, byteRate, true);
+    view.setUint16(32, blockAlign, true);
+    view.setUint16(34, bitsPerSample, true);
+    // data subchunk
+    writeString(view, 36, 'data');
+    view.setUint32(40, dataSize, true);
+
+    const wavBytes = new Uint8Array(44 + dataSize);
+    wavBytes.set(new Uint8Array(buffer), 0);
+    wavBytes.set(pcmBytes, 44);
+
+    return new Blob([wavBytes], { type: 'audio/wav' });
+}
+
+function writeString(view, offset, string) {
+    for (let i = 0; i < string.length; i++) {
+        view.setUint8(offset + i, string.charCodeAt(i));
     }
 }
 
@@ -411,7 +487,8 @@ function sendTextMessage() {
     // Send to server
     websocket.send(JSON.stringify({
         type: 'text',
-        content: message
+        content: message,
+        response_modalities: currentMode === 'text' ? ['text'] : ['audio', 'text']
     }));
     
     // Clear input
