@@ -39,3 +39,31 @@ class RouteInfo(BaseModel):
     path: str
     description: str
 
+
+class AssistRequest(BaseModel):
+    """Request model for nav mic assistant commands."""
+    command: str = Field(..., description="Raw voice command or text")
+    context: Optional[dict] = Field(None, description="Context such as current page")
+
+
+class AssistAction(BaseModel):
+    """Action to perform in the frontend."""
+    type: Literal[
+        "navigate",
+        "open_upload",
+        "focus_chat_input",
+        "insert_text",
+        "send_text",
+        "show_guide",
+        "open_chat",
+        "highlight"
+    ]
+    target: Optional[str] = None
+    value: Optional[str] = None
+
+
+class AssistResponse(BaseModel):
+    """Response model for nav mic assistant actions."""
+    message: str
+    actions: list[AssistAction] = []
+    handled: bool = True

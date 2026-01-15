@@ -3,13 +3,13 @@ from fastapi import WebSocket, WebSocketDisconnect
 from fastapi.routing import APIRouter
 import json
 import logging
-import base64
 import asyncio
-
+import re
 from app.core.agent import run_agent
+from app.core.prompts import SYSTEM_PROMPT
 from app.services.live_service import get_live_service
 from app.utils.helpers import generate_session_id
-from google.genai import types
+from app.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -122,9 +122,9 @@ async def websocket_endpoint(websocket: WebSocket):
 @router.websocket("/ws/live-chat")
 async def live_chat_endpoint(websocket: WebSocket):
     """
-    WebSocket endpoint for Live API chat with real-time audio support.
+    WebSocket endpoint for OpenAI Realtime chat with real-time audio support.
     
-    This endpoint bridges between the client WebSocket and Gemini's Live API WebSocket,
+    This endpoint bridges between the client WebSocket and OpenAI's Realtime API WebSocket,
     enabling real-time bidirectional audio and text streaming.
     
     Message format (Client → Server):
@@ -147,31 +147,137 @@ async def live_chat_endpoint(websocket: WebSocket):
     await websocket.accept()
     session_id = generate_session_id()
     live_service = None
-    live_session = None
+    openai_ws = None
     
     try:
         # Send connection confirmation
         await websocket.send_json({
             "type": "connected",
             "session_id": session_id,
-            "message": "Connected to Live API",
+            "message": "Connected to OpenAI Realtime",
             "features": ["audio", "text"]
         })
         
-        logger.info(f"Live API WebSocket connection established: {session_id}")
+        logger.info(f"OpenAI Realtime WebSocket connection established: {session_id}")
         
-        # Initialize Live API service
+        # Initialize OpenAI Realtime service
         live_service = get_live_service()
-        
-        # Use async context manager for Live API session
-        async with live_service.create_session() as live_session:
-            logger.info(f"Live API session created for {session_id}")
+
+        async with live_service.connect() as openai_ws:
+            logger.info(f"Realtime session connected for {session_id}")
+
+            # Wait for session.created before updating configuration
+            session_ready = False
+            while not session_ready:
+                raw_msg = await openai_ws.recv()
+                data = json.loads(raw_msg)
+                if data.get("type") == "session.created":
+                    session_ready = True
+                elif data.get("type") == "error":
+                    raise Exception(f"Realtime session error: {data}")
+
+            # Configure session
+            await openai_ws.send(json.dumps({
+                "type": "session.update",
+                "session": {
+                    "modalities": ["text", "audio"],
+                    "instructions": SYSTEM_PROMPT,
+                    "voice": settings.OPENAI_REALTIME_VOICE,
+                    "input_audio_format": settings.OPENAI_REALTIME_INPUT_FORMAT,
+                    "output_audio_format": settings.OPENAI_REALTIME_OUTPUT_FORMAT,
+                    "input_audio_transcription": {
+                        "model": "whisper-1"
+                    },
+                    "turn_detection": None
+                }
+            }))
             
             # Flag to control the receive loop
             receiving = True
             
+            def should_skip_navigation(query_text: str) -> bool:
+                if not query_text:
+                    return False
+                text = query_text.lower()
+                nav_keywords = [
+                    "dashboard",
+                    "players",
+                    "stats",
+                    "statistics",
+                    "settings",
+                    "chat",
+                    "لوحة",
+                    "لوحة التحكم",
+                    "اللاعبين",
+                    "الإحصائيات",
+                    "احصائيات",
+                    "الإعدادات",
+                    "الاعدادات",
+                    "الدردشة",
+                    "المحادثة"
+                ]
+                if not any(keyword in text for keyword in nav_keywords):
+                    return False
+                if not any(
+                    phrase in text
+                    for phrase in ["go to", "open", "take me to", "navigate to", "اذهب", "اذهب إلى", "افتح", "خذني إلى", "انتقل إلى"]
+                ):
+                    return True
+                if any(
+                    phrase in text for phrase in [
+                        "don't take",
+                        "do not take",
+                        "don't go",
+                        "do not go",
+                        "don't navigate",
+                        "no navigation",
+                        "just explain",
+                        "only explain",
+                        "without going",
+                        "stay here",
+                        "don't open",
+                        "do not open",
+                        "لا تذهب",
+                        "لا تروح",
+                        "لا تنتقل",
+                        "فقط اشرح",
+                        "بس اشرح",
+                        "بدون ما تروح"
+                    ]
+                ):
+                    return True
+                if any(
+                    phrase in text for phrase in [
+                        "explain",
+                        "describe",
+                        "tell me about",
+                        "what is in",
+                        "what's in"
+                    ]
+                ) and not any(
+                    verb in text for verb in ["go to", "take me", "navigate", "open"]
+                ):
+                    return True
+                return False
+
+            async def handle_navigation_intent(query_text: str):
+                """Run agent navigation tool and notify client if routing is needed."""
+                try:
+                    if should_skip_navigation(query_text):
+                        return
+                    result = await run_agent(query_text, session_id=session_id)
+                    target_route = result.get("target_route")
+                    if target_route:
+                        await websocket.send_json({
+                            "type": "navigate",
+                            "target_route": target_route,
+                            "message": result.get("content", "")
+                        })
+                except Exception as nav_error:
+                    logger.error(f"Navigation check failed: {nav_error}", exc_info=True)
+            
             async def receive_from_client():
-                """Receive messages from client and send to Live API."""
+                """Receive messages from client and send to OpenAI Realtime."""
                 nonlocal receiving
                 try:
                     while receiving:
@@ -183,32 +289,37 @@ async def live_chat_endpoint(websocket: WebSocket):
                             message_type = message.get("type", "text")
                             
                             if message_type == "text":
-                                # Send text to Live API
+                                # Send text to OpenAI Realtime
                                 text_content = message.get("content", "")
                                 if text_content:
-                                    logger.info(f"Sending text to Live API: {text_content[:50]}...")
-                                    await live_session.send_client_content(
-                                        turns=[types.Content(
-                                            parts=[types.Part(text=text_content)]
-                                        )],
-                                        turn_complete=True
-                                    )
+                                    logger.info(f"Sending text to Realtime: {text_content[:50]}...")
+                                    response_modalities = message.get("response_modalities") or ["audio", "text"]
+                                    asyncio.create_task(handle_navigation_intent(text_content))
+                                    await openai_ws.send(json.dumps({
+                                        "type": "conversation.item.create",
+                                        "item": {
+                                            "type": "message",
+                                            "role": "user",
+                                            "content": [{"type": "input_text", "text": text_content}]
+                                        }
+                                    }))
+                                    await openai_ws.send(json.dumps({
+                                        "type": "response.create",
+                                        "response": {"modalities": response_modalities}
+                                    }))
                             
                             elif message_type == "audio":
-                                # Send audio to Live API
+                                # Send audio to OpenAI Realtime
                                 audio_b64 = message.get("audio", "")
                                 mime_type = message.get("mime_type", "audio/pcm")
                                 
                                 if audio_b64:
                                     try:
-                                        audio_data = base64.b64decode(audio_b64)
-                                        logger.info(f"Sending audio to Live API: {len(audio_data)} bytes")
-                                        await live_session.send_realtime_input(
-                                            audio=types.Blob(
-                                                mime_type=mime_type,
-                                                data=audio_data
-                                            )
-                                        )
+                                        logger.info(f"Sending audio chunk to Realtime ({mime_type})")
+                                        await openai_ws.send(json.dumps({
+                                            "type": "input_audio_buffer.append",
+                                            "audio": audio_b64
+                                        }))
                                     except Exception as e:
                                         logger.error(f"Error decoding audio: {e}")
                                         await websocket.send_json({
@@ -217,13 +328,17 @@ async def live_chat_endpoint(websocket: WebSocket):
                                         })
                             
                             elif message_type == "audio_stream_end":
-                                # Signal end of audio stream to Live API
-                                logger.info("Received audioStreamEnd from client, signaling to Live API")
+                                # Signal end of audio stream to OpenAI Realtime
+                                logger.info("Received audioStreamEnd from client, committing buffer")
                                 try:
-                                    await live_session.send_realtime_input(
-                                        audio_stream_end=True
-                                    )
-                                    logger.info("Audio stream end signal sent to Gemini")
+                                    await openai_ws.send(json.dumps({
+                                        "type": "input_audio_buffer.commit"
+                                    }))
+                                    await openai_ws.send(json.dumps({
+                                        "type": "response.create",
+                                        "response": {"modalities": ["audio", "text"]}
+                                    }))
+                                    logger.info("Audio buffer committed, response requested")
                                 except Exception as e:
                                     logger.error(f"Error sending audio stream end: {e}")
                                     await websocket.send_json({
@@ -232,16 +347,8 @@ async def live_chat_endpoint(websocket: WebSocket):
                                     })
                             
                             elif message_type == "tool_response":
-                                # Handle tool responses if using tools
-                                tool_response = message.get("response")
-                                if tool_response:
-                                    await live_session.send_tool_response(
-                                        function_responses=[types.FunctionResponse(
-                                            id=tool_response.get("id"),
-                                            name=tool_response.get("name"),
-                                            response=tool_response.get("response")
-                                        )]
-                                    )
+                                # Tool responses are not used in Realtime for now
+                                logger.info("Tool response received from client (ignored)")
                             
                             else:
                                 await websocket.send_json({
@@ -268,80 +375,91 @@ async def live_chat_endpoint(websocket: WebSocket):
                     receiving = False
             
             async def send_to_client():
-                """Receive messages from Live API and send to client."""
+                """Receive messages from OpenAI Realtime and send to client."""
                 nonlocal receiving
+                pending_text = ""
                 try:
-                    async for live_message in live_session.receive():
+                    async for raw_message in openai_ws:
                         if not receiving:
                             break
-                        
-                        # Handle setup complete
-                        if hasattr(live_message, 'setup_complete') and live_message.setup_complete:
-                            logger.info("Live API setup complete")
+
+                        try:
+                            live_message = json.loads(raw_message)
+                        except json.JSONDecodeError:
+                            logger.warning("Received non-JSON message from Realtime")
+                            continue
+
+                        msg_type = live_message.get("type")
+
+                        # Handle session updated
+                        if msg_type == "session.updated":
+                            logger.info("Realtime session updated")
                             await websocket.send_json({
                                 "type": "setup_complete",
-                                "content": "Live API session ready"
+                                "content": "Realtime session ready"
                             })
-                        
-                        # Handle server content (text/audio responses)
-                        if hasattr(live_message, 'server_content') and live_message.server_content:
-                            server_content = live_message.server_content
-                            
-                            # Check for model turn (response)
-                            if hasattr(server_content, 'model_turn') and server_content.model_turn:
-                                for part in server_content.model_turn.parts:
-                                    # Text response
-                                    if hasattr(part, 'text') and part.text:
-                                        logger.info(f"Sending text to client: {part.text[:50]}...")
-                                        await websocket.send_json({
-                                            "type": "text",
-                                            "content": part.text
-                                        })
-                                    
-                                    # Audio response
-                                    if hasattr(part, 'inline_data') and part.inline_data:
-                                        audio_data = part.inline_data.data
-                                        mime_type = part.inline_data.mime_type
-                                        audio_b64 = base64.b64encode(audio_data).decode('utf-8')
-                                        logger.info(f"Sending audio to client: {len(audio_data)} bytes")
-                                        await websocket.send_json({
-                                            "type": "audio",
-                                            "audio": audio_b64,
-                                            "mime_type": mime_type
-                                        })
-                            
-                            # Check if turn is complete
-                            if hasattr(server_content, 'turn_complete') and server_content.turn_complete:
-                                logger.info("Turn complete")
+
+                        # Text deltas
+                        if msg_type in {"response.text.delta", "response.audio_transcript.delta"}:
+                            delta = live_message.get("delta", "")
+                            pending_text += delta
+
+                        # Final text item
+                        if msg_type == "response.output_item.done":
+                            item = live_message.get("item", {})
+                            content = item.get("content", [])
+                            for c in content:
+                                if c.get("type") == "text" and c.get("text"):
+                                    pending_text = c.get("text")
+
+                        # Audio deltas
+                        if msg_type == "response.audio.delta":
+                            audio_b64 = live_message.get("delta", "")
+                            if audio_b64:
                                 await websocket.send_json({
-                                    "type": "turn_complete"
+                                    "type": "audio",
+                                    "audio": audio_b64,
+                                    "mime_type": f"audio/pcm;rate={settings.OPENAI_REALTIME_SAMPLE_RATE}"
                                 })
-                        
-                        # Handle tool calls
-                        if hasattr(live_message, 'tool_call') and live_message.tool_call:
-                            logger.info(f"Tool call received: {live_message.tool_call}")
+
+                        # Input audio transcription (STT)
+                        if msg_type == "conversation.item.input_audio_transcription.completed":
+                            transcript = live_message.get("transcript", "")
+                            if transcript:
+                                await websocket.send_json({
+                                    "type": "transcription",
+                                    "content": transcript
+                                })
+                                asyncio.create_task(handle_navigation_intent(transcript))
+
+                        # Response finished
+                        if msg_type == "response.done":
+                            if pending_text:
+                                await websocket.send_json({
+                                    "type": "text",
+                                    "content": pending_text
+                                })
+                                pending_text = ""
+                            await websocket.send_json({"type": "turn_complete"})
+
+                        # Errors
+                        if msg_type == "error":
                             await websocket.send_json({
-                                "type": "tool_call",
-                                "content": str(live_message.tool_call)
+                                "type": "error",
+                                "content": str(live_message.get("error", live_message))
                             })
-                        
-                        # Handle tool call cancellation
-                        if hasattr(live_message, 'tool_call_cancellation') and live_message.tool_call_cancellation:
-                            logger.info("Tool call cancelled")
-                            await websocket.send_json({
-                                "type": "tool_call_cancelled"
-                            })
-                        
                 except Exception as e:
                     logger.error(f"Error in send_to_client: {e}", exc_info=True)
                     receiving = False
                     try:
                         await websocket.send_json({
                             "type": "error",
-                            "content": f"Live API error: {str(e)}"
+                            "content": f"Realtime API error: {str(e)}"
                         })
                     except:
                         pass
+                finally:
+                    receiving = False
             
             # Run both tasks concurrently
             await asyncio.gather(
@@ -351,9 +469,9 @@ async def live_chat_endpoint(websocket: WebSocket):
             )
         
     except WebSocketDisconnect:
-        logger.info(f"Live API WebSocket disconnected: {session_id}")
+        logger.info(f"OpenAI Realtime WebSocket disconnected: {session_id}")
     except Exception as e:
-        logger.error(f"Live API WebSocket error: {str(e)}", exc_info=True)
+        logger.error(f"OpenAI Realtime WebSocket error: {str(e)}", exc_info=True)
         try:
             await websocket.send_json({
                 "type": "error",
