@@ -62,10 +62,10 @@ async def root():
 async def startup_event():
     """Initialize services on startup."""
     logger.info("Starting CoachHub AI Agent API...")
-    logger.info(f"Model: {settings.GEMINI_MODEL}")
-    logger.info(f"API Key configured: {'Yes' if settings.GEMINI_API_KEY else 'No'}")
-    if not settings.GEMINI_API_KEY:
-        logger.warning("GEMINI_API_KEY is not set! Please set it in .env file")
+    logger.info(f"Model: {settings.OPENAI_MODEL}")
+    logger.info(f"API Key configured: {'Yes' if settings.OPENAI_API_KEY else 'No'}")
+    if not settings.OPENAI_API_KEY:
+        logger.warning("OPENAI_API_KEY is not set! Please set it in .env file")
 
 
 @app.on_event("shutdown")

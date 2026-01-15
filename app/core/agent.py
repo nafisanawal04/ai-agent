@@ -3,10 +3,8 @@ import logging
 from typing import Annotated, Literal
 from pydantic import BaseModel, Field
 from pydantic_ai import Agent, RunContext
-from pydantic_ai.models.google import GoogleModel
-from pydantic_ai.providers.google import GoogleProvider
-from google.genai.client import Client
-from google.genai.types import HttpOptions
+from pydantic_ai.models.openai import OpenAIModel
+from pydantic_ai.providers.openai import OpenAIProvider
 
 from app.config import settings
 from app.core.prompts import SYSTEM_PROMPT
@@ -29,27 +27,14 @@ def get_agent() -> Agent:
     """Get or create agent instance (lazy initialization)."""
     global _agent_instance
     if _agent_instance is None:
-        if not settings.GEMINI_API_KEY:
-            raise ValueError("GEMINI_API_KEY is not set in environment variables")
-        
-        # Create custom Client with api_version configured
-        logger.info(f"Creating Google Client with API version: {settings.GEMINI_API_VERSION}")
-        http_options = HttpOptions(
-            api_version=settings.GEMINI_API_VERSION
-        )
-        custom_client = Client(
-            api_key=settings.GEMINI_API_KEY,
-            vertexai=False,
-            http_options=http_options
-        )
-        
-        # Create GoogleProvider with the custom client
-        # See: https://ai.pydantic.dev/models/google/
-        provider = GoogleProvider(client=custom_client)
-        
-        # Create GoogleModel with the provider
-        model = GoogleModel(
-            model_name=settings.GEMINI_MODEL,
+        if not settings.OPENAI_API_KEY:
+            raise ValueError("OPENAI_API_KEY is not set in environment variables")
+
+        logger.info("Creating OpenAI provider for Pydantic AI")
+        provider = OpenAIProvider(api_key=settings.OPENAI_API_KEY)
+
+        model = OpenAIModel(
+            model_name=settings.OPENAI_MODEL,
             provider=provider,
         )
         
@@ -61,7 +46,7 @@ def get_agent() -> Agent:
             output_type=AgentResponse,
         )
         
-        logger.info(f"Pydantic AI agent initialized successfully with model: {settings.GEMINI_MODEL} and API version: {settings.GEMINI_API_VERSION}")
+        logger.info(f"Pydantic AI agent initialized successfully with model: {settings.OPENAI_MODEL}")
     
     return _agent_instance
 
@@ -129,6 +114,7 @@ async def run_agent(query: str, session_id: str = None) -> dict:
                                     elif "#players" in content_str: target_route = "#players"
                                     elif "#stats" in content_str: target_route = "#stats"
                                     elif "#settings" in content_str: target_route = "#settings"
+                                    elif "#chat" in content_str: target_route = "#chat"
                                 except:
                                     pass
         
@@ -139,7 +125,7 @@ async def run_agent(query: str, session_id: str = None) -> dict:
             "session_id": session_id,
             "target_route": target_route,
             "metadata": {
-                "model": settings.GEMINI_MODEL,
+                "model": settings.OPENAI_MODEL,
                 "category": category
             }
         }
