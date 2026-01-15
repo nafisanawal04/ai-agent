@@ -1,6 +1,6 @@
 # Kaizen AI Agent
 
-AI Assistant built with FastAPI, Pydantic AI, and Gemini API.
+AI Assistant built with FastAPI, Pydantic AI, and OpenAI APIs.
 
 ## Features
 
@@ -8,17 +8,17 @@ AI Assistant built with FastAPI, Pydantic AI, and Gemini API.
 - **Training Methodology Guidance**: Provides training advice and best practices
 - **Tactical Analysis**: Explains tactical concepts and strategies
 - **Real-time Chat Interface**: WebSocket and REST API support for interactive conversations
-- **Google Search Integration**: Uses Gemini API with Google Search grounding for up-to-date information
+- **Search-Style Responses**: Uses OpenAI model knowledge for general questions (no live web search)
 
 
 ## Setup
 
-### 1. Get Your Gemini API Key
+### 1. Get Your OpenAI API Key
 
-1. Visit [Google AI Studio](https://aistudio.google.com/app/apikey)
-2. Sign in with your Google account
-3. Click "Create API Key"
-4. Copy the API key (starts with `AIzaSy...`)
+1. Visit [OpenAI](https://platform.openai.com/api-keys)
+2. Sign in with your OpenAI account
+3. Click "Create new secret key"
+4. Copy the API key (starts with `sk-...`)
 
 
 ### 2. Configure Environment Variables
@@ -26,17 +26,19 @@ AI Assistant built with FastAPI, Pydantic AI, and Gemini API.
 Create a `.env` file in the root directory:
 
 ```env
-GEMINI_API_KEY=your_gemini_api_key_here
-GEMINI_MODEL=gemini-2.5-flash
-GEMINI_LIVE_MODEL=gemini-2.5-flash-native-audio-preview-09-2025
-GEMINI_API_VERSION=v1alpha
-GEMINI_LIVE_API_VERSION=v1beta
+OPENAI_API_KEY=your_openai_api_key_here
+OPENAI_MODEL=gpt-4.1-mini
+OPENAI_REALTIME_MODEL=gpt-realtime
+OPENAI_REALTIME_VOICE=alloy
+OPENAI_REALTIME_INPUT_FORMAT=pcm16
+OPENAI_REALTIME_OUTPUT_FORMAT=pcm16
+OPENAI_REALTIME_SAMPLE_RATE=24000
 API_HOST=0.0.0.0
 API_PORT=8000
 DEBUG=True
 ```
 
-**Replace `your_gemini_api_key_here` with your actual API key**
+**Replace `your_openai_api_key_here` with your actual API key**
 
 ### 3. Create and Activate Virtual Environment
 
@@ -158,8 +160,8 @@ ai-agent/
 │   │   └── prompts.py         # System prompts
 │   ├── services/
 │   │   ├── __init__.py
-│   │   ├── gemini_service.py  # Gemini API integration (internet search)
-│   │   ├── live_service.py    # Gemini Live API (real-time audio)
+│   │   ├── openai_service.py  # OpenAI API integration (search-style answers)
+│   │   ├── live_service.py    # OpenAI Realtime API (real-time audio)
 │   │   └── rag_service.py     # RAG service (file-based retrieval)
 │   ├── api/
 │   │   ├── __init__.py
@@ -185,8 +187,8 @@ ai-agent/
 
 ## Technology Stack
 
-- **Backend**: FastAPI, Pydantic AI, Google Generative AI (Gemini)
+- **Backend**: FastAPI, Pydantic AI, OpenAI APIs
 - **Frontend**: JavaScript, HTML, CSS
-- **AI Model**: Gemini 2.5 Flash 
-- **Search**: Google Search grounding via Gemini API
+- **AI Model**: OpenAI GPT (configurable)
+- **Search**: Model knowledge (no live web search by default)
 
