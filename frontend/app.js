@@ -127,6 +127,8 @@ function renderPage(page) {
 
         if (closeChatButton) closeChatButton.style.display = 'none';
         messageInput.focus();
+    } else if (normalizedPage === 'football') {
+        renderFootballPage();
     } else {
         // For other pages, hide the chat and show dummy content
         pageContent.style.padding = '32px';
@@ -920,3 +922,185 @@ function updateConnectionStatus(status, text) {
     }
 }
 
+// --- Football Analytics Section ---
+let lastTrackingData = null;
+let currentFrameIndex = 0;
+let animationId = null;
+
+function renderFootballPage() {
+    pageContent.style.padding = '32px';
+    pageContent.style.overflow = 'auto';
+
+    pageContent.innerHTML = `
+        <div class="football-container">
+            <div id="footballUploadCard" class="football-upload-card">
+                <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                    <polyline points="17 8 12 3 7 8"></polyline>
+                    <line x1="12" y1="3" x2="12" y2="15"></line>
+                </svg>
+                <h3>Upload Match Video</h3>
+                <p>Drag and drop or click to upload MP4 for tactical analysis</p>
+                <input type="file" id="footballVideoInput" style="display: none;" accept="video/mp4" />
+                <div id="footballUploadStatus" class="football-upload-status"></div>
+            </div>
+
+            <div id="footballResults" class="football-results-container">
+                <div id="videoCard" class="video-view-card hidden">
+                    <video id="annotatedVideo" controls></video>
+                </div>
+                
+                <div id="processingOverlay" class="processing-overlay hidden">
+                    <div class="spinner"></div>
+                    <p id="processingText">Processing Tracking Data...</p>
+                </div>
+
+                <div class="stats-sidebar">
+                    <div class="stat-card possession-card">
+                        <h4>Ball Possession</h4>
+                        <div class="possession-stats">
+                            <div class="team-stat">
+                                <span id="homeTeamAbbr">HOME</span>
+                                <span id="homePossessionTime">00:00</span>
+                            </div>
+                            <div class="team-stat">
+                                <span id="awayTeamAbbr">AWAY</span>
+                                <span id="awayPossessionTime">00:00</span>
+                            </div>
+                        </div>
+                        <div class="possession-bar-container">
+                            <div id="homePosFill" class="home-fill" style="width: 50%">50%</div>
+                            <div id="awayPosFill" class="away-fill" style="width: 50%">50%</div>
+                        </div>
+                    </div>
+                    <div class="stat-card">
+                        <h4>Current Possession</h4>
+                        <div id="possessionStat" class="stat-value">-</div>
+                    </div>
+                    <div class="stat-card">
+                        <h4>Frames Processed</h4>
+                        <div id="framesStat" class="stat-value">0 / 0</div>
+                    </div>
+                    <div class="stat-card">
+                        <h4>Active Players</h4>
+                        <div id="playerCountStat" class="stat-value">0</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    `;
+
+    const uploadCard = document.getElementById('footballUploadCard');
+    const videoInput = document.getElementById('footballVideoInput');
+
+    if (uploadCard && videoInput) {
+        uploadCard.addEventListener('click', () => videoInput.click());
+        videoInput.addEventListener('change', handleFootballVideoUpload);
+    }
+}
+
+async function handleFootballVideoUpload(e) {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    const statusEl = document.getElementById('footballUploadStatus');
+    const overlay = document.getElementById('processingOverlay');
+    const resultsContainer = document.getElementById('footballResults');
+
+    statusEl.textContent = `Uploading ${file.name}...`;
+    statusEl.className = 'football-upload-status processing';
+    overlay.classList.remove('hidden');
+
+    const formData = new FormData();
+    formData.append('file', file);
+
+    try {
+        const response = await fetch(`${API_BASE_URL}/api/football/tracking`, {
+            method: 'POST',
+            body: formData
+        });
+
+        if (!response.ok) throw new Error('Tracking failed');
+
+        const data = await response.json();
+        lastTrackingData = data;
+
+        statusEl.textContent = `✓ Processed ${data.frames.length} frames!`;
+        statusEl.className = 'football-upload-status success';
+
+        // Update video if provided
+        if (data.video_url) {
+            const videoCard = document.getElementById('videoCard');
+            const video = document.getElementById('annotatedVideo');
+            if (video && videoCard) {
+                video.src = `${API_BASE_URL}${data.video_url}`;
+                videoCard.classList.remove('hidden');
+                video.play().catch(e => console.log('Auto-play blocked'));
+            }
+        }
+
+        // Update stats summary
+        const lastFrame = data.frames[data.frames.length - 1];
+        document.getElementById('possessionStat').textContent = lastFrame.possession.team || 'None';
+        document.getElementById('framesStat').textContent = `${data.frames.length} / ${data.frames.length}`;
+        document.getElementById('playerCountStat').textContent = lastFrame.players.length;
+
+        updatePossessionUI(lastFrame.possession, data.metadata);
+
+        // Optional: Sync stats with video playback
+        const video = document.getElementById('annotatedVideo');
+        if (video) {
+            video.addEventListener('timeupdate', () => {
+                const frameIndex = Math.floor(video.currentTime * data.metadata.fps);
+                if (frameIndex < data.frames.length) {
+                    const frame = data.frames[frameIndex];
+                    updatePossessionUI(frame.possession);
+                    document.getElementById('possessionStat').textContent = frame.possession.team || 'None';
+                    document.getElementById('playerCountStat').textContent = frame.players.length;
+                    document.getElementById('framesStat').textContent = `${frameIndex} / ${data.frames.length}`;
+                }
+            });
+        }
+    } catch (error) {
+        console.error('Football upload error:', error);
+        statusEl.textContent = `✗ Error: ${error.message}`;
+        statusEl.className = 'football-upload-status error';
+    } finally {
+        overlay.classList.add('hidden');
+        if (e.target) e.target.value = '';
+    }
+}
+
+function updatePossessionUI(possessionData, metadata = null) {
+    if (metadata) {
+        document.getElementById('homeTeamAbbr').textContent = metadata.home.abbr;
+        document.getElementById('awayTeamAbbr').textContent = metadata.away.abbr;
+    }
+
+    document.getElementById('homePossessionTime').textContent = possessionData.home_time;
+    document.getElementById('awayPossessionTime').textContent = possessionData.away_time;
+
+    const homePct = possessionData.home_pct;
+    const awayPct = possessionData.away_pct;
+
+    const homeFill = document.getElementById('homePosFill');
+    const awayFill = document.getElementById('awayPosFill');
+
+    if (homeFill && awayFill) {
+        homeFill.style.width = `${homePct}%`;
+        homeFill.textContent = homePct > 10 ? `${homePct}%` : '';
+
+        awayFill.style.width = `${awayPct}%`;
+        awayFill.textContent = awayPct > 10 ? `${awayPct}%` : '';
+
+        if (metadata) {
+            // Convert BGR (Python) to RGB (JS)
+            const hColor = metadata.home.color;
+            const aColor = metadata.away.color;
+            homeFill.style.backgroundColor = `rgb(${hColor[2]}, ${hColor[1]}, ${hColor[0]})`;
+            awayFill.style.backgroundColor = `rgb(${aColor[2]}, ${aColor[1]}, ${aColor[0]})`;
+        }
+    }
+}
+
+// Drawing logic removed as pitch canvas is no longer used

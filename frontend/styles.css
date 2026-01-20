@@ -12,6 +12,10 @@
     box-sizing: border-box;
 }
 
+.hidden {
+    display: none !important;
+}
+
 body {
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
     background: #f0f2f5;
@@ -205,6 +209,7 @@ body {
     from {
         box-shadow: 0 0 0 4px rgba(124, 58, 237, 0.25);
     }
+
     to {
         box-shadow: 0 0 0 8px rgba(124, 58, 237, 0.45);
     }
@@ -454,4 +459,216 @@ body {
         bottom: 90px;
         height: 70vh;
     }
+}
+
+/* Football Analytics Page */
+.football-container {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+    height: 100%;
+}
+
+.football-upload-card {
+    background: white;
+    padding: 20px;
+    border-radius: 16px;
+    border: 2px dashed var(--border-color);
+    text-align: center;
+    transition: all 0.3s ease;
+    cursor: pointer;
+    margin-bottom: 24px;
+}
+
+.football-upload-card:hover {
+    border-color: var(--primary-color);
+    background: #fcfdfe;
+}
+
+.football-upload-card svg {
+    color: var(--primary-color);
+    margin-bottom: 8px;
+}
+
+.football-upload-card h3 {
+    margin-bottom: 4px;
+    color: #333;
+    font-size: 16px;
+}
+
+.football-upload-card p {
+    color: #666;
+    font-size: 13px;
+}
+
+.football-results-container {
+    display: grid;
+    grid-template-columns: 1fr 300px;
+    gap: 20px;
+    margin-top: 20px;
+    position: relative;
+    min-height: 400px;
+}
+
+.video-view-card {
+    background: #000;
+    border-radius: 16px;
+    overflow: hidden;
+    grid-column: 1 / 2;
+    margin-bottom: 20px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+    border: 1px solid var(--border-color);
+}
+
+.video-view-card video {
+    width: 100%;
+    height: auto;
+    display: block;
+}
+
+/* CSS for pitch canvas removed */
+
+.stats-sidebar {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    overflow-y: auto;
+}
+
+.stat-card {
+    background: white;
+    padding: 16px;
+    border-radius: 12px;
+    border: 1px solid var(--border-color);
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.02);
+}
+
+.stat-card h4 {
+    font-size: 11px;
+    text-transform: uppercase;
+    color: #888;
+    margin-bottom: 4px;
+    letter-spacing: 0.05em;
+}
+
+.stat-value {
+    font-size: 20px;
+    font-weight: 700;
+    color: var(--primary-color);
+}
+
+.processing-overlay {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: rgba(255, 255, 255, 0.9);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    z-index: 10;
+    border-radius: 16px;
+}
+
+.spinner {
+    width: 40px;
+    height: 40px;
+    border: 4px solid #f3f3f3;
+    border-top: 4px solid var(--primary-color);
+    border-radius: 50%;
+    animation: spin 1s linear infinite;
+    margin-bottom: 16px;
+}
+
+.stat-card.possession-card {
+    background: #fdfdfe;
+    border: 1px solid var(--border-color);
+}
+
+.possession-stats {
+    display: flex;
+    justify-content: space-between;
+    margin: 12px 0;
+    padding: 0 10px;
+}
+
+.team-stat {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+}
+
+.team-stat span:first-child {
+    font-weight: 800;
+    color: #444;
+    font-size: 14px;
+    letter-spacing: 0.1em;
+}
+
+.team-stat span:last-child {
+    font-family: 'JetBrains Mono', 'Courier New', monospace;
+    font-size: 18px;
+    color: var(--primary-color);
+    font-weight: 700;
+}
+
+.possession-bar-container {
+    height: 32px;
+    background: #e9ecef;
+    border-radius: 16px;
+    overflow: hidden;
+    display: flex;
+    box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.1);
+}
+
+.home-fill,
+.away-fill {
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: white;
+    font-weight: 700;
+    font-size: 12px;
+    transition: width 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+
+.home-fill {
+    border-right: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.away-fill {
+    border-left: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+@keyframes spin {
+    0% {
+        transform: rotate(0deg);
+    }
+
+    100% {
+        transform: rotate(360deg);
+    }
+}
+
+.football-upload-status {
+    margin-top: 10px;
+    font-size: 14px;
+    font-weight: 500;
+}
+
+.football-upload-status.success {
+    color: #4caf50;
+}
+
+.football-upload-status.error {
+    color: #f44336;
+}
+
+.football-upload-status.processing {
+    color: var(--primary-color);
 }
