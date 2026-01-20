@@ -7,7 +7,7 @@ import logging
 import os
 
 from app.config import settings
-from app.api import routes, websocket
+from app.api import routes, websocket, football
 from app.utils.helpers import ensure_directory
 
 # Configure logging
@@ -41,6 +41,12 @@ app.add_middleware(
 # Include routers
 app.include_router(routes.router)
 app.include_router(websocket.router)
+app.include_router(football.router)
+
+# Serve outputs
+outputs_dir = os.path.join(settings.DATA_DIR, "outputs")
+os.makedirs(outputs_dir, exist_ok=True)
+app.mount("/outputs", StaticFiles(directory=outputs_dir), name="outputs")
 
 # Serve frontend files if they exist
 frontend_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "frontend")

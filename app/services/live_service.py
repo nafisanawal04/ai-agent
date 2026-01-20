@@ -23,7 +23,12 @@ class LiveService:
             "Authorization": f"Bearer {settings.OPENAI_API_KEY}",
             "OpenAI-Beta": "realtime=v1",
         }
-        return websockets.connect(self.url, additional_headers=headers)
+        return websockets.connect(
+            self.url, 
+            additional_headers=headers,
+            ping_interval=30,  # Increase interval
+            ping_timeout=60    # Increase timeout for robustness during heavy CPU tasks
+        )
 
 
 # Global instance

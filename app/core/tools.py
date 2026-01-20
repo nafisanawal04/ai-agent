@@ -104,8 +104,6 @@ async def navigate_tool(input: NavigateInput) -> NavigateResult:
         routes = {
             "dashboard": "#dashboard",
             "players": "#players",
-            "stats": "#stats",
-            "statistics": "#stats",
             "settings": "#settings",
             "chat": "#chat"
         }
