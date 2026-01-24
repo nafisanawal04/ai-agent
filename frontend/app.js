@@ -945,6 +945,33 @@ function renderFootballPage() {
                 <div id="footballUploadStatus" class="football-upload-status"></div>
             </div>
 
+            <div id="analysisChoices" class="analysis-choices-container">
+                <h4>Analysis Options</h4>
+                <div class="analysis-buttons">
+                    <button id="possessionBtn" class="premium-btn">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <circle cx="12" cy="12" r="10"></circle>
+                            <path d="M12 8v4l3 3"></path>
+                        </svg>
+                        Possession Info
+                    </button>
+                    <button id="metricsBtn" class="premium-btn secondary">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M18 20V10"></path>
+                            <path d="M12 20V4"></path>
+                            <path d="M6 20v-6"></path>
+                        </svg>
+                        Metrics Info
+                    </button>
+                    <button id="setPieceBtn" class="premium-btn secondary">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M12 2v20M2 12h20"></path>
+                        </svg>
+                        Detect Set Piece
+                    </button>
+                </div>
+            </div>
+
             <div id="footballResults" class="football-results-container">
                 <div id="videoCard" class="video-view-card hidden">
                     <video id="annotatedVideo" controls></video>
@@ -955,7 +982,7 @@ function renderFootballPage() {
                     <p id="processingText">Processing Tracking Data...</p>
                 </div>
 
-                <div class="stats-sidebar">
+                <div id="statsSidebar" class="stats-sidebar hidden">
                     <div class="stat-card possession-card">
                         <h4>Ball Possession</h4>
                         <div class="possession-stats">
@@ -985,6 +1012,20 @@ function renderFootballPage() {
                         <h4>Active Players</h4>
                         <div id="playerCountStat" class="stat-value">0</div>
                     </div>
+                    <div id="metricsStats" class="metrics-stats-container hidden">
+                        <div class="stat-card">
+                            <h4>Tackles (H / A)</h4>
+                            <div id="tacklesStat" class="stat-value">0 / 0</div>
+                        </div>
+                        <div class="stat-card">
+                            <h4>Interceptions (H / A)</h4>
+                            <div id="interceptionsStat" class="stat-value">0 / 0</div>
+                        </div>
+                        <div class="stat-card">
+                            <h4>Total Passes (H / A)</h4>
+                            <div id="passesStat" class="stat-value">0 / 0</div>
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>
@@ -1004,12 +1045,71 @@ async function handleFootballVideoUpload(e) {
     if (!file) return;
 
     const statusEl = document.getElementById('footballUploadStatus');
-    const overlay = document.getElementById('processingOverlay');
     const resultsContainer = document.getElementById('footballResults');
+    const choicesContainer = document.getElementById('analysisChoices');
 
     statusEl.textContent = `Uploading ${file.name}...`;
     statusEl.className = 'football-upload-status processing';
-    overlay.classList.remove('hidden');
+
+    const formData = new FormData();
+    formData.append('file', file);
+
+    try {
+        const response = await fetch(`${API_BASE_URL}/api/football/upload`, {
+            method: 'POST',
+            body: formData
+        });
+
+        if (!response.ok) throw new Error('Upload failed');
+
+        const data = await response.json();
+
+        statusEl.textContent = `✓ ${file.name} uploaded successfully!`;
+        statusEl.className = 'football-upload-status success';
+
+        // Store the file and metadata for later
+        window.currentFootballFile = file;
+
+        // Set up button listeners
+        const possessionBtn = document.getElementById('possessionBtn');
+        const metricsBtn = document.getElementById('metricsBtn');
+        const setPieceBtn = document.getElementById('setPieceBtn');
+
+        if (possessionBtn) {
+            possessionBtn.onclick = () => runPossessionAnalysis();
+        }
+        if (metricsBtn) {
+            metricsBtn.onclick = () => runMetricsAnalysis();
+        }
+        if (setPieceBtn) {
+            setPieceBtn.onclick = () => runSetPieceAnalysis();
+        }
+
+    } catch (error) {
+        console.error('Football upload error:', error);
+        statusEl.textContent = `✗ Error: ${error.message}`;
+        statusEl.className = 'football-upload-status error';
+    } finally {
+        if (e.target) e.target.value = '';
+    }
+}
+
+async function runPossessionAnalysis() {
+    const file = window.currentFootballFile;
+    if (!file) {
+        alert("No video file found. Please upload again.");
+        return;
+    }
+
+    const overlay = document.getElementById('processingOverlay');
+    const statusEl = document.getElementById('footballUploadStatus');
+    const choicesContainer = document.getElementById('analysisChoices');
+
+    if (choicesContainer) choicesContainer.classList.add('hidden');
+    if (overlay) overlay.classList.remove('hidden');
+
+    statusEl.textContent = `Processing tracking for ${file.name}...`;
+    statusEl.className = 'football-upload-status processing';
 
     const formData = new FormData();
     formData.append('file', file);
@@ -1032,9 +1132,11 @@ async function handleFootballVideoUpload(e) {
         if (data.video_url) {
             const videoCard = document.getElementById('videoCard');
             const video = document.getElementById('annotatedVideo');
+            const statsSidebar = document.getElementById('statsSidebar');
             if (video && videoCard) {
                 video.src = `${API_BASE_URL}${data.video_url}`;
                 videoCard.classList.remove('hidden');
+                if (statsSidebar) statsSidebar.classList.remove('hidden');
                 video.play().catch(e => console.log('Auto-play blocked'));
             }
         }
@@ -1047,10 +1149,10 @@ async function handleFootballVideoUpload(e) {
 
         updatePossessionUI(lastFrame.possession, data.metadata);
 
-        // Optional: Sync stats with video playback
+        // Sync stats with video playback
         const video = document.getElementById('annotatedVideo');
         if (video) {
-            video.addEventListener('timeupdate', () => {
+            video.ontimeupdate = () => {
                 const frameIndex = Math.floor(video.currentTime * data.metadata.fps);
                 if (frameIndex < data.frames.length) {
                     const frame = data.frames[frameIndex];
@@ -1059,15 +1161,14 @@ async function handleFootballVideoUpload(e) {
                     document.getElementById('playerCountStat').textContent = frame.players.length;
                     document.getElementById('framesStat').textContent = `${frameIndex} / ${data.frames.length}`;
                 }
-            });
+            };
         }
     } catch (error) {
-        console.error('Football upload error:', error);
+        console.error('Possession analysis error:', error);
         statusEl.textContent = `✗ Error: ${error.message}`;
         statusEl.className = 'football-upload-status error';
     } finally {
-        overlay.classList.add('hidden');
-        if (e.target) e.target.value = '';
+        if (overlay) overlay.classList.add('hidden');
     }
 }
 
@@ -1103,4 +1204,111 @@ function updatePossessionUI(possessionData, metadata = null) {
     }
 }
 
-// Drawing logic removed as pitch canvas is no longer used
+async function runMetricsAnalysis() {
+    const file = window.currentFootballFile;
+    if (!file) {
+        alert("No video file found. Please upload again.");
+        return;
+    }
+
+    const overlay = document.getElementById('processingOverlay');
+    const statusEl = document.getElementById('footballUploadStatus');
+    const choicesContainer = document.getElementById('analysisChoices');
+    const metricsStats = document.getElementById('metricsStats');
+    const statsSidebar = document.getElementById('statsSidebar');
+
+    if (choicesContainer) choicesContainer.classList.add('hidden');
+    if (overlay) overlay.classList.remove('hidden');
+    document.getElementById('processingText').textContent = "Calculating Match Metrics...";
+
+    statusEl.textContent = `Calculating metrics for ${file.name}...`;
+    statusEl.className = 'football-upload-status processing';
+
+    const formData = new FormData();
+    formData.append('file', file);
+
+    try {
+        const response = await fetch(`${API_BASE_URL}/api/football/metrics`, {
+            method: 'POST',
+            body: formData
+        });
+
+        if (!response.ok) throw new Error('Metrics analysis failed');
+
+        const data = await response.json();
+
+        statusEl.textContent = `✓ Metrics calculated for ${data.total_frames} frames!`;
+        statusEl.className = 'football-upload-status success';
+
+        if (statsSidebar) statsSidebar.classList.remove('hidden');
+        if (metricsStats) metricsStats.classList.remove('hidden');
+
+        // Update metrics display
+        const m = data.metrics;
+        document.getElementById('tacklesStat').textContent = `${m.home.tackles} / ${m.away.tackles}`;
+        document.getElementById('interceptionsStat').textContent = `${m.home.interceptions} / ${m.away.interceptions}`;
+        document.getElementById('passesStat').textContent = `${m.home.passes} / ${m.away.passes}`;
+        document.getElementById('framesStat').textContent = `${data.total_frames} / ${data.total_frames}`;
+
+    } catch (error) {
+        console.error('Metrics analysis error:', error);
+        statusEl.textContent = `✗ Error: ${error.message}`;
+        statusEl.className = 'football-upload-status error';
+    } finally {
+        if (overlay) overlay.classList.add('hidden');
+    }
+}
+
+async function runSetPieceAnalysis() {
+    const file = window.currentFootballFile;
+    if (!file) {
+        alert("No video file found. Please upload again.");
+        return;
+    }
+
+    const overlay = document.getElementById('processingOverlay');
+    const statusEl = document.getElementById('footballUploadStatus');
+    const choicesContainer = document.getElementById('analysisChoices');
+
+    if (choicesContainer) choicesContainer.classList.add('hidden');
+    if (overlay) overlay.classList.remove('hidden');
+    document.getElementById('processingText').textContent = "Detecting Defending Set Pieces...";
+
+    statusEl.textContent = `Detecting set pieces for ${file.name}...`;
+    statusEl.className = 'football-upload-status processing';
+
+    const formData = new FormData();
+    formData.append('file', file);
+
+    try {
+        const response = await fetch(`${API_BASE_URL}/api/football/defending-set-piece`, {
+            method: 'POST',
+            body: formData
+        });
+
+        if (!response.ok) throw new Error('Set piece detection failed');
+
+        const data = await response.json();
+
+        statusEl.textContent = `✓ Set pieces detected and video annotated!`;
+        statusEl.className = 'football-upload-status success';
+
+        // Update video
+        if (data.video_url) {
+            const videoCard = document.getElementById('videoCard');
+            const video = document.getElementById('annotatedVideo');
+            if (video && videoCard) {
+                video.src = `${API_BASE_URL}${data.video_url}`;
+                videoCard.classList.remove('hidden');
+                video.play().catch(e => console.log('Auto-play blocked'));
+            }
+        }
+
+    } catch (error) {
+        console.error('Set piece analysis error:', error);
+        statusEl.textContent = `✗ Error: ${error.message}`;
+        statusEl.className = 'football-upload-status error';
+    } finally {
+        if (overlay) overlay.classList.add('hidden');
+    }
+}
