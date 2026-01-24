@@ -16,7 +16,7 @@ class AgentResponse(BaseModel):
     """Structured response from the agent including classification."""
     content: str = Field(description="The detailed answer to the user's query")
     category: Literal["football", "tactical", "training", "general", "navigation"] = Field(
-        description="The category of the query: 'football' (general knowledge), 'tactical' (formations/strategy), 'training' (methodology/drills), 'navigation' (app routing), or 'general' (chit-chat)"
+        description="The category of the query: 'football' (general knowledge), 'tactical' (formations/strategy), 'training' (methodology/drills), 'navigation' (ACTIVE intent to change pages), or 'general' (chit-chat or informational questions about the app)"
     )
 
 # Lazy agent initialization
@@ -104,19 +104,24 @@ async def run_agent(query: str, session_id: str = None) -> dict:
                 for msg in messages:
                     if hasattr(msg, 'parts'):
                         for part in msg.parts:
-                            if hasattr(part, 'content') and 'target_route' in str(part.content):
+                            # Pydantic AI ToolResponse parts have a 'content' attribute which is the result of the tool
+                            if hasattr(part, 'content'):
                                 try:
-                                    import json
-                                    # Very naive extraction of the JSON from the tool result string
-                                    content_str = str(part.content)
-                                    # Tool results in pydantic-ai are often formatted string representations
-                                    if "#dashboard" in content_str: target_route = "#dashboard"
-                                    elif "#players" in content_str: target_route = "#players"
-                                    elif "#stats" in content_str: target_route = "#stats"
-                                    elif "#settings" in content_str: target_route = "#settings"
-                                    elif "#chat" in content_str: target_route = "#chat"
-                                except:
-                                    pass
+                                    content = part.content
+                                    # If it's a NavigateResult or similar object with target_route
+                                    if hasattr(content, 'target_route'):
+                                        target_route = content.target_route
+                                    elif isinstance(content, dict) and 'target_route' in content:
+                                        target_route = content['target_route']
+                                    elif isinstance(content, str) and '"target_route":' in content:
+                                        # Fallback for stringified JSON results
+                                        import json
+                                        import re
+                                        match = re.search(r'"target_route":\s*"([^"]+)"', content)
+                                        if match:
+                                            target_route = match.group(1)
+                                except Exception as e:
+                                    logger.warning(f"Failed to extract target_route: {e}")
         
         return {
             "content": response_text,

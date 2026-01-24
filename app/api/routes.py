@@ -79,7 +79,7 @@ async def navigate(request: NavigateRequest):
             return NavigateResponse(
                 targetRoute="",
                 action="none",
-                message="I couldn't identify where you want to go. Please try saying 'take me to stats' or 'go to dashboard'."
+                message="I couldn't identify where you want to go. Please try saying 'take me to players' or 'go to dashboard'."
             )
             
     except Exception as e:
@@ -93,11 +93,14 @@ async def get_available_routes():
     Get all navigable routes with descriptions.
     """
     return [
-        RouteInfo(name="Dashboard", path="#dashboard", description="Main overview of season progress and next matches"),
-        RouteInfo(name="Players", path="#players", description="Player list, stats, and injury reports"),
-        RouteInfo(name="Stats", path="#stats", description="Detailed tactical and team performance statistics"),
-        RouteInfo(name="Settings", path="#settings", description="App configuration and user profile"),
-        RouteInfo(name="Chat", path="#chat", description="Conversational AI assistant and file Q&A")
+        RouteInfo(name="Dashboard", path="/", description="Main overview of season progress and next matches"),
+        RouteInfo(name="Players", path="/players", description="Player list, stats, and injury reports"),
+        RouteInfo(name="Teams", path="/teams", description="Team roster and performance statistics"),
+        RouteInfo(name="Matches", path="/matches", description="upcoming and past match results"),
+        RouteInfo(name="Tasks", path="/tasks", description="Coaching tasks and assignments"),
+        RouteInfo(name="Reports", path="/reports", description="Analytical reports and insights"),
+        RouteInfo(name="Game Plans", path="/game-plans", description="Tactical game plans and strategies"),
+        RouteInfo(name="AI Assistant", path="/ai-assistant", description="Conversational AI assistant and file Q&A")
     ]
 
 
@@ -115,15 +118,21 @@ def _detect_target_route(command: str) -> Optional[str]:
         return None
     text = command.lower()
     if "dashboard" in text or "لوحة" in text or "لوحة التحكم" in text:
-        return "#dashboard"
+        return "/"
     if "players" in text or "اللاعبين" in text:
-        return "#players"
-    if "stats" in text or "statistics" in text or "الإحصائيات" in text or "احصائيات" in text:
-        return "#stats"
-    if "settings" in text or "الإعدادات" in text or "الاعدادات" in text:
-        return "#settings"
-    if "chat" in text or "الدردشة" in text or "المحادثة" in text:
-        return "#chat"
+        return "/players"
+    if "teams" in text or "الفرق" in text:
+        return "/teams"
+    if "matches" in text or "المباريات" in text:
+        return "/matches"
+    if "tasks" in text or "المهام" in text:
+        return "/tasks"
+    if "reports" in text or "التقارير" in text:
+        return "/reports"
+    if "game plan" in text or "خطط اللعب" in text:
+        return "/game-plans"
+    if "ai assistant" in text or "chat" in text or "الدردشة" in text or "المحادثة" in text:
+        return "/ai-assistant"
     return None
 
 

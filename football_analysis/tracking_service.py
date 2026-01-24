@@ -149,9 +149,25 @@ class TrackingService:
             # Draw annotations for output video
             if video_writer:
                 pil_frame = PIL.Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+                
+                # Draw baseline (players and ball)
                 pil_frame = Player.draw_players(players, pil_frame, id=True, match=match)
                 if ball:
                     pil_frame = ball.draw(pil_frame)
+                
+                # Draw passes if enabled OR if we want metrics visualization
+                pass_list = match.passes
+                if pass_list:
+                    from .soccer.pass_event import Pass
+                    pil_frame = Pass.draw_pass_list(
+                        img=pil_frame, passes=pass_list, coord_transformations=coord_transformations
+                    )
+                
+                # Draw active tackle attempts
+                pil_frame = match.draw_active_tackles(pil_frame, players)
+                
+                # Draw set pieces if detected
+                pil_frame = match.draw_active_set_piece(pil_frame)
                 
                 # Convert back and write
                 annotated_frame = cv2.cvtColor(np.array(pil_frame), cv2.COLOR_RGB2BGR)
@@ -177,7 +193,19 @@ class TrackingService:
                     "home_pct": int(match.home.get_percentage_possession(match.duration) * 100),
                     "away_pct": int(match.away.get_percentage_possession(match.duration) * 100)
                 },
-                "tactical_positions": tactical_positions
+                "tactical_positions": tactical_positions,
+                "metrics": {
+                    "home": {
+                        "passes": len(match.home.passes),
+                        "tackles": sum(1 for t in match.tackles if t.get('defender_team') == match.home.name),
+                        "interceptions": match.home.interceptions
+                    },
+                    "away": {
+                        "passes": len(match.away.passes),
+                        "tackles": sum(1 for t in match.tackles if t.get('defender_team') == match.away.name),
+                        "interceptions": match.away.interceptions
+                    }
+                }
             }
             
             for p in players:

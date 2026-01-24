@@ -100,12 +100,17 @@ async def navigate_tool(input: NavigateInput) -> NavigateResult:
         target = input.target_page.lower().strip()
         logger.info(f"Executing navigate tool for target: {target}")
         
-        # Simple mapping
+        # Updated mapping to match teammate's routes.js
         routes = {
-            "dashboard": "#dashboard",
-            "players": "#players",
-            "settings": "#settings",
-            "chat": "#chat"
+            "dashboard": "/",
+            "players": "/players",
+            "teams": "/teams",
+            "matches": "/matches",
+            "tasks": "/tasks",
+            "reports": "/reports",
+            "game plans": "/game-plans",
+            "ai assistant": "/ai-assistant",
+            "chat": "/ai-assistant"  # Mapping 'chat' to 'ai-assistant'
         }
         
         route = routes.get(target)
@@ -115,9 +120,10 @@ async def navigate_tool(input: NavigateInput) -> NavigateResult:
                 message=f"Certainly! I'm taking you to the {target} page."
             )
         else:
+            recognized_pages = ", ".join([k.capitalize() for k in routes.keys() if k != "chat"])
             return NavigateResult(
                 target_route="",
-                message=f"I'm sorry, I don't recognize the '{target}' page. I can take you to Dashboard, Players, Stats, or Settings."
+                message=f"I'm sorry, I don't recognize the '{target}' page. I can take you to: {recognized_pages}."
             )
             
     except Exception as e:
