@@ -1,6 +1,9 @@
-# Kaizen AI Agent
+# Kaizen AI Agent & Football Assistant
 
 AI Assistant built with FastAPI, Pydantic AI, and OpenAI APIs.
+
+##Live Link
+Visit [here](https://nafnawal04-football-aiagent.hf.space)
 
 ## Features
 
@@ -118,32 +121,6 @@ To test the frontend:
 1. Make sure the backend is running
 2. Open `frontend/index.html` in a browser
 3. The frontend will connect to the backend API at the same origin
-
-## Example Usage
-
-### Using REST API
-
-```bash
-curl -X POST "http://localhost:8000/api/ai-agent/query" \
-  -H "Content-Type: application/json" \
-  -d '{"message": "What is offside in football?"}'
-```
-
-### Using WebSocket
-
-```javascript
-const ws = new WebSocket('ws://localhost:8000/ws/ai-agent');
-
-ws.onmessage = (event) => {
-  const data = JSON.parse(event.data);
-  console.log(data);
-};
-
-ws.send(JSON.stringify({
-  type: 'text',
-  content: 'What is a 4-3-3 formation?'
-}));
-```
 
 ## Project Structure
 
