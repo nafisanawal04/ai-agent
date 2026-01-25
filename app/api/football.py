@@ -4,8 +4,11 @@ import shutil
 import uuid
 from typing import Optional
 import logging
+import pandas as pd
 from app.config import settings
 from football_analysis.tracking_service import TrackingService
+from app.utils.excel_generator import generate_match_excel
+from app.utils.helpers import ensure_directory
 
 logger = logging.getLogger(__name__)
 
@@ -162,3 +165,56 @@ async def detect_set_piece(file: UploadFile = File(...), match_key: str = "chels
     except Exception as e:
         logger.error(f"Error in set piece endpoint: {str(e)}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"Set piece detection failed: {str(e)}")
+@router.post("/generate-report")
+async def generate_report(file: UploadFile = File(...), match_key: str = "chelsea_man_city"):
+    """
+    Process a football video, run all analysis, and return an Excel report.
+    """
+    try:
+        temp_dir = os.path.join(settings.UPLOADS_DIR, "temp_reports")
+        ensure_directory(temp_dir)
+        outputs_dir = os.path.join(settings.DATA_DIR, "outputs")
+        ensure_directory(outputs_dir)
+        
+        file_ext = os.path.splitext(file.filename)[1]
+        tracking_id = str(uuid.uuid4())
+        temp_path = os.path.join(temp_dir, f"{tracking_id}{file_ext}")
+        
+        # Save uploaded file
+        with open(temp_path, "wb") as buffer:
+            shutil.copyfileobj(file.file, buffer)
+            
+        logger.info(f"Generating full report for: {file.filename}")
+        
+        # We also need an output video path for the full analysis tracking call
+        output_video_path = os.path.join(outputs_dir, f"report_video_{tracking_id}.mp4")
+        
+        # 1. Run full tracking analysis (this now includes metrics, tackles, and set pieces in results)
+        results = await tracking_service.process_video(
+            temp_path, 
+            match_key=match_key, 
+            output_video_path=output_video_path
+        )
+        
+        # 2. Generate Excel report
+        excel_filename = f"analysis_{tracking_id}.xlsx"
+        excel_path = os.path.join(outputs_dir, excel_filename)
+        success = generate_match_excel(results, excel_path)
+        
+        if not success:
+            raise Exception("Excel generation failed")
+            
+        # Clean up temp video file
+        os.remove(temp_path)
+        
+        return {
+            "status": "success",
+            "message": "Full report generated successfully",
+            "excel_url": f"/outputs/{excel_filename}",
+            "video_url": f"/outputs/report_video_{tracking_id}.mp4",
+            "metrics": results["frames"][-1]["metrics"] if results["frames"] else {}
+        }
+        
+    except Exception as e:
+        logger.error(f"Error in generate-report endpoint: {str(e)}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Report generation failed: {str(e)}")

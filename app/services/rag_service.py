@@ -50,22 +50,23 @@ class RAGService:
                     try:
                         # Use cache or load
                         if file_name not in self.data_cache:
-                            self.data_cache[file_name] = pd.read_excel(file_path)
+                            # Read all sheets
+                            self.data_cache[file_name] = pd.read_excel(file_path, sheet_name=None)
                         
-                        df = self.data_cache[file_name]
+                        sheets_dict = self.data_cache[file_name]
                         
-                        # Simple keyword filtering for relevant rows
-                        # We look for rows where any column contains any of the query words
-                        relevant_rows = []
-                        for _, row in df.iterrows():
-                            row_str = " ".join(map(str, row.values)).lower()
-                            if any(word in row_str for word in query_words):
-                                content = " | ".join([f"{col}: {val}" for col, val in row.items()])
-                                relevant_rows.append(content)
-                        
-                        if relevant_rows:
-                            # Limit to top 10 relevant rows for context length
-                            context_parts.append(f"[Source: {file_name} (Excel)]\n" + "\n".join(relevant_rows[:10]))
+                        for sheet_name, df in sheets_dict.items():
+                            # Simple keyword filtering for relevant rows
+                            relevant_rows = []
+                            for _, row in df.iterrows():
+                                row_str = " ".join(map(str, row.values)).lower()
+                                if any(word in row_str for word in query_words):
+                                    content = " | ".join([f"{col}: {val}" for col, val in row.items()])
+                                    relevant_rows.append(content)
+                            
+                            if relevant_rows:
+                                # Limit to top 5 relevant rows per sheet
+                                context_parts.append(f"[Source: {file_name} (Sheet: {sheet_name})]\n" + "\n".join(relevant_rows[:5]))
                     except Exception as e:
                         logger.error(f"Error reading Excel {file_name}: {str(e)}")
 

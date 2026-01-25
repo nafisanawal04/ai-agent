@@ -246,5 +246,20 @@ class TrackingService:
                     logger.error(f"Ffmpeg remuxing failed: {e}")
                     # Fallback: just move the temp file to original if ffmpeg failed
                     shutil.move(temp_output_path, output_video_path)
-                
+        
+        # Prepare final results with events
+        results["tackles"] = match.tackles
+        results["set_pieces"] = match.set_pieces
+        
+        # Serialize passes
+        serialized_passes = []
+        for p in match.passes:
+            serialized_passes.append({
+                "team": p.team.name,
+                "start_bbox": p.start_ball_bbox.tolist() if isinstance(p.start_ball_bbox, np.ndarray) else p.start_ball_bbox,
+                "end_bbox": p.end_ball_bbox.tolist() if isinstance(p.end_ball_bbox, np.ndarray) else p.end_ball_bbox,
+                "successful": True # Logic for successful passes is implicit in match.passes
+            })
+        results["passes"] = serialized_passes
+        
         return results

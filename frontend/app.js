@@ -969,6 +969,16 @@ function renderFootballPage() {
                         </svg>
                         Detect Set Piece
                     </button>
+                    <button id="generateReportBtn" class="premium-btn secondary">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                            <polyline points="14 2 14 8 20 8"></polyline>
+                            <line x1="16" y1="13" x2="8" y2="13"></line>
+                            <line x1="16" y1="17" x2="8" y2="17"></line>
+                            <polyline points="10 9 9 9 8 9"></polyline>
+                        </svg>
+                        Generate Excel Report
+                    </button>
                 </div>
             </div>
 
@@ -1083,6 +1093,9 @@ async function handleFootballVideoUpload(e) {
         }
         if (setPieceBtn) {
             setPieceBtn.onclick = () => runSetPieceAnalysis();
+        }
+        if (generateReportBtn) {
+            generateReportBtn.onclick = () => runFullReportAnalysis();
         }
 
     } catch (error) {
@@ -1306,6 +1319,87 @@ async function runSetPieceAnalysis() {
 
     } catch (error) {
         console.error('Set piece analysis error:', error);
+        statusEl.textContent = `✗ Error: ${error.message}`;
+        statusEl.className = 'football-upload-status error';
+    } finally {
+        if (overlay) overlay.classList.add('hidden');
+    }
+}
+
+async function runFullReportAnalysis() {
+    const file = window.currentFootballFile;
+    if (!file) {
+        alert("No video file found. Please upload again.");
+        return;
+    }
+
+    const overlay = document.getElementById('processingOverlay');
+    const statusEl = document.getElementById('footballUploadStatus');
+    const choicesContainer = document.getElementById('analysisChoices');
+    const metricsStats = document.getElementById('metricsStats');
+    const statsSidebar = document.getElementById('statsSidebar');
+
+    if (choicesContainer) choicesContainer.classList.add('hidden');
+    if (overlay) overlay.classList.remove('hidden');
+    document.getElementById('processingText').textContent = "Generating Full Excel Report & Analysis...";
+
+    statusEl.textContent = `Generating detailed report for ${file.name}...`;
+    statusEl.className = 'football-upload-status processing';
+
+    const formData = new FormData();
+    formData.append('file', file);
+
+    try {
+        const response = await fetch(`${API_BASE_URL}/api/football/generate-report`, {
+            method: 'POST',
+            body: formData
+        });
+
+        if (!response.ok) throw new Error('Report generation failed');
+
+        const data = await response.json();
+
+        statusEl.textContent = `✓ Full report and Excel generated successfully!`;
+        statusEl.className = 'football-upload-status success';
+
+        // Update video if provided
+        if (data.video_url) {
+            const videoCard = document.getElementById('videoCard');
+            const video = document.getElementById('annotatedVideo');
+            if (video && videoCard) {
+                video.src = `${API_BASE_URL}${data.video_url}`;
+                videoCard.classList.remove('hidden');
+                if (statsSidebar) statsSidebar.classList.remove('hidden');
+                video.play().catch(e => console.log('Auto-play blocked'));
+            }
+        }
+
+        // Show metrics if available
+        if (data.metrics) {
+            if (metricsStats) metricsStats.classList.remove('hidden');
+            const m = data.metrics;
+            document.getElementById('tacklesStat').textContent = `${m.home.tackles} / ${m.away.tackles}`;
+            document.getElementById('interceptionsStat').textContent = `${m.home.interceptions} / ${m.away.interceptions}`;
+            document.getElementById('passesStat').textContent = `${m.home.passes} / ${m.away.passes}`;
+        }
+
+        // Prompt download for Excel
+        if (data.excel_url) {
+            const downloadLink = document.createElement('a');
+            downloadLink.href = `${API_BASE_URL}${data.excel_url}`;
+            downloadLink.download = `Match_Analysis_Report.xlsx`;
+            document.body.appendChild(downloadLink);
+            downloadLink.click();
+            document.body.removeChild(downloadLink);
+
+            // Re-use current addMessage function if it exists or use alert
+            if (typeof addMessage === 'function') {
+                addMessage(`I've generated a detailed Excel report for you. [Download Report](${API_BASE_URL}${data.excel_url})`, 'bot');
+            }
+        }
+
+    } catch (error) {
+        console.error('Report generation error:', error);
         statusEl.textContent = `✗ Error: ${error.message}`;
         statusEl.className = 'football-upload-status error';
     } finally {
