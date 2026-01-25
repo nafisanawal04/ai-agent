@@ -212,6 +212,8 @@ async def generate_report(file: UploadFile = File(...), match_key: str = "chelse
             "message": "Full report generated successfully",
             "excel_url": f"/outputs/{excel_filename}",
             "video_url": f"/outputs/report_video_{tracking_id}.mp4",
+            "frames": results["frames"],
+            "metadata": results["metadata"],
             "metrics": results["frames"][-1]["metrics"] if results["frames"] else {}
         }
         

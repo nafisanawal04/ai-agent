@@ -19,8 +19,22 @@ class AgentResponse(BaseModel):
         description="The category of the query: 'football' (general knowledge), 'tactical' (formations/strategy), 'training' (methodology/drills), 'navigation' (ACTIVE intent to change pages), or 'general' (chit-chat or informational questions about the app)"
     )
 
-# Lazy agent initialization
+# Global agent instance for lazy loading
 _agent_instance = None
+
+# Session history cache
+# In a production app, this would be in a database (e.g., Redis)
+session_history = {}
+
+
+def clear_session_history(session_id: str = None):
+    """Clear history for a specific session or all sessions."""
+    global session_history
+    if session_id:
+        if session_id in session_history:
+            del session_history[session_id]
+    else:
+        session_history = {}
 
 
 def get_agent() -> Agent:
@@ -41,7 +55,7 @@ def get_agent() -> Agent:
         # Create agent with system prompt and tools
         _agent_instance = Agent(
             model=model,
-            system_prompt=SYSTEM_PROMPT,
+            system_prompt=SYSTEM_PROMPT, # Baseline prompt
             tools=[search_tool, rag_tool, navigate_tool],
             output_type=AgentResponse,
         )
@@ -53,14 +67,7 @@ def get_agent() -> Agent:
 
 async def run_agent(query: str, session_id: str = None) -> dict:
     """
-    Run the agent with a user query.
-    
-    Args:
-        query: User's query message
-        session_id: Optional session ID for conversation context
-        
-    Returns:
-        Dictionary with response content and metadata
+    Run the agent with a user query and session context.
     """
     try:
         logger.info(f"Running agent with query: {query[:100]}...")
@@ -68,8 +75,42 @@ async def run_agent(query: str, session_id: str = None) -> dict:
         # Get agent instance
         agent = get_agent()
         
-        # Run the agent
-        result = await agent.run(query)
+        # Ensure session ID
+        if not session_id:
+            from app.utils.helpers import generate_session_id
+            session_id = generate_session_id()
+            
+        # Get or initialize history for this session
+        history = session_history.get(session_id, [])
+        
+        # Build dynamic context (currently uploaded files)
+        from app.services.rag_service import get_rag_service
+        rag_service = get_rag_service()
+        uploaded_files = rag_service._get_all_files()
+        
+        file_context = ""
+        if uploaded_files:
+            file_context = "\n\n**Currently Available Reports/Files:**\n- " + "\n- ".join(uploaded_files)
+            file_context += "\n\nUse the `rag_tool` to search these files if the user asks any specific match or historical data questions."
+        else:
+            file_context = "\n\nNo files are currently uploaded. If the user asks about a match, suggest they upload the analysis report."
+
+        # Run the agent with dynamic system prompt reinforcement and history
+        # We prepend the file context to the query to ensure the agent is always aware of what's available
+        # without needing to call the tool first.
+        full_command = f"[Context: {file_context}]\n\nUser Query: {query}"
+        
+        result = await agent.run(
+            full_command,
+            message_history=history,
+        )
+        
+        # Update history
+        session_history[session_id] = result.all_messages()
+        
+        # If we have too many messages, prune old ones
+        if len(session_history[session_id]) > 20:
+             session_history[session_id] = session_history[session_id][-20:]
         
         # Extract response
         response_obj = result.output
@@ -81,48 +122,32 @@ async def run_agent(query: str, session_id: str = None) -> dict:
         tool_used = "general"
         target_route = None
         
-        # Check if any tools were called
-        if messages:
-            for msg in messages:
+        # Check if any tools were called in the current turn
+        current_turn_messages = result.new_messages()
+        if current_turn_messages:
+            for msg in current_turn_messages:
                 if hasattr(msg, 'parts'):
                     for part in msg.parts:
                         if hasattr(part, 'tool_name'):
                             if part.tool_name == "search_tool":
                                 tool_used = "search"
-                                break
                             elif part.tool_name == "rag_tool":
                                 tool_used = "rag"
-                                break
                             elif part.tool_name == "navigate_tool":
                                 tool_used = "navigation"
-                                # If it's navigation, we need to extract the target_route from tool outputs
-                                # Since we're in a simple setup, we'll try to find the NavigateResult
-                                break
-            
-            # Extract tool result if navigation was used
-            if tool_used == "navigation":
-                for msg in messages:
-                    if hasattr(msg, 'parts'):
-                        for part in msg.parts:
-                            # Pydantic AI ToolResponse parts have a 'content' attribute which is the result of the tool
-                            if hasattr(part, 'content'):
-                                try:
-                                    content = part.content
-                                    # If it's a NavigateResult or similar object with target_route
-                                    if hasattr(content, 'target_route'):
-                                        target_route = content.target_route
-                                    elif isinstance(content, dict) and 'target_route' in content:
-                                        target_route = content['target_route']
-                                    elif isinstance(content, str) and '"target_route":' in content:
-                                        # Fallback for stringified JSON results
-                                        import json
-                                        import re
-                                        match = re.search(r'"target_route":\s*"([^"]+)"', content)
-                                        if match:
-                                            target_route = match.group(1)
-                                except Exception as e:
-                                    logger.warning(f"Failed to extract target_route: {e}")
         
+        # Extract target_route for navigation
+        if tool_used == "navigation":
+             for msg in current_turn_messages:
+                if hasattr(msg, 'parts'):
+                    for part in msg.parts:
+                        if hasattr(part, 'content'):
+                            content = part.content
+                            if hasattr(content, 'target_route'):
+                                target_route = content.target_route
+                            elif isinstance(content, dict) and 'target_route' in content:
+                                target_route = content['target_route']
+
         return {
             "content": response_text,
             "category": category,
@@ -131,7 +156,8 @@ async def run_agent(query: str, session_id: str = None) -> dict:
             "target_route": target_route,
             "metadata": {
                 "model": settings.OPENAI_MODEL,
-                "category": category
+                "category": category,
+                "available_files": uploaded_files
             }
         }
         

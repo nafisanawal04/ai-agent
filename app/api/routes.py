@@ -304,6 +304,17 @@ async def upload_file(file: UploadFile = File(...)):
         # Create uploads directory if it doesn't exist
         os.makedirs(settings.UPLOADS_DIR, exist_ok=True)
         
+        # Clear ALL previous files to ensure only the latest context is used
+        logger.info(f"New file upload: {file.filename}. Clearing all previous files in {settings.UPLOADS_DIR}.")
+        for existing_file in os.listdir(settings.UPLOADS_DIR):
+            file_to_remove = os.path.join(settings.UPLOADS_DIR, existing_file)
+            try:
+                if os.path.isfile(file_to_remove):
+                    os.remove(file_to_remove)
+                    logger.info(f"Removed old file: {existing_file}")
+            except Exception as e:
+                logger.warning(f"Could not remove {existing_file}: {e}")
+        
         file_path = os.path.join(settings.UPLOADS_DIR, file.filename)
         
         # Save file

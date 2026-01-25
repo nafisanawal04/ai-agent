@@ -1358,6 +1358,7 @@ async function runFullReportAnalysis() {
         if (!response.ok) throw new Error('Report generation failed');
 
         const data = await response.json();
+        lastTrackingData = data;
 
         statusEl.textContent = `✓ Full report and Excel generated successfully!`;
         statusEl.className = 'football-upload-status success';
@@ -1366,11 +1367,24 @@ async function runFullReportAnalysis() {
         if (data.video_url) {
             const videoCard = document.getElementById('videoCard');
             const video = document.getElementById('annotatedVideo');
+            const statsSidebar = document.getElementById('statsSidebar');
             if (video && videoCard) {
                 video.src = `${API_BASE_URL}${data.video_url}`;
                 videoCard.classList.remove('hidden');
                 if (statsSidebar) statsSidebar.classList.remove('hidden');
                 video.play().catch(e => console.log('Auto-play blocked'));
+            }
+        }
+
+        // Update stats summary from last frame
+        if (data.frames && data.frames.length > 0) {
+            const lastFrame = data.frames[data.frames.length - 1];
+            document.getElementById('possessionStat').textContent = lastFrame.possession.team || 'None';
+            document.getElementById('framesStat').textContent = `${data.frames.length} / ${data.frames.length}`;
+            document.getElementById('playerCountStat').textContent = lastFrame.players.length;
+
+            if (data.metadata) {
+                updatePossessionUI(lastFrame.possession, data.metadata);
             }
         }
 
@@ -1381,6 +1395,21 @@ async function runFullReportAnalysis() {
             document.getElementById('tacklesStat').textContent = `${m.home.tackles} / ${m.away.tackles}`;
             document.getElementById('interceptionsStat').textContent = `${m.home.interceptions} / ${m.away.interceptions}`;
             document.getElementById('passesStat').textContent = `${m.home.passes} / ${m.away.passes}`;
+        }
+
+        // Sync stats with video playback
+        const video = document.getElementById('annotatedVideo');
+        if (video && data.frames && data.metadata) {
+            video.ontimeupdate = () => {
+                const frameIndex = Math.floor(video.currentTime * data.metadata.fps);
+                if (frameIndex < data.frames.length) {
+                    const frame = data.frames[frameIndex];
+                    updatePossessionUI(frame.possession);
+                    document.getElementById('possessionStat').textContent = frame.possession.team || 'None';
+                    document.getElementById('playerCountStat').textContent = frame.players.length;
+                    document.getElementById('framesStat').textContent = `${frameIndex} / ${data.frames.length}`;
+                }
+            };
         }
 
         // Prompt download for Excel
