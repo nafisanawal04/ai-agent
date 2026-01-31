@@ -7,7 +7,12 @@ class CourtKeypointDetector:
     The CourtKeypointDetector class uses a YOLO model to detect court keypoints in image frames. 
     """
     def __init__(self, model_path):
+        import torch
         self.model = YOLO(model_path)
+        # Limit threads for CPU stability
+        if not torch.cuda.is_available():
+            torch.set_num_threads(2)
+            print("Limiting CourtKeypointDetector to 2 threads")
     
     def get_court_keypoints(self, frames, read_from_stub=False, stub_path=None):
         """

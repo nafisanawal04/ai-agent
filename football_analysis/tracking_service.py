@@ -21,7 +21,22 @@ from .soccer import Match, Player, Team
 from .soccer.pass_event import Pass
 from .auto_calibrate import auto_calibrate
 from .tactical_view import TacticalViewProjector
-from .court_keypoint_detector import CourtKeypointDetector
+
+def make_serializable(obj):
+    """Recursively convert NumPy types to standard Python types for JSON serialization."""
+    import numpy as np
+    if isinstance(obj, dict):
+        return {str(k): make_serializable(v) for k, v in obj.items()}
+    elif isinstance(obj, (list, tuple, np.ndarray)):
+        return [make_serializable(x) for x in obj]
+    elif isinstance(obj, (np.int64, np.int32, np.int16, np.int8)):
+        return int(obj)
+    elif isinstance(obj, (np.float64, np.float32, np.float16)):
+        return float(obj)
+    elif isinstance(obj, np.bool_):
+        return bool(obj)
+    else:
+        return obj
 
 logger = logging.getLogger(__name__)
 
@@ -35,7 +50,6 @@ class TrackingService:
         # Initialize detectors
         self.player_detector = YoloV5()
         self.ball_detector = YoloV5(model_path=self.model_path)
-        self.court_detector = CourtKeypointDetector(model_path=self.keypoint_model_path)
 
     def build_match_setup(self, match_key, fps, pixels_to_meters=None):
         if match_key == "chelsea_man_city":
@@ -60,10 +74,11 @@ class TrackingService:
         match.team_possession = initial_possession
         return match, [home, away]
 
-    async def process_video(self, video_path: str, match_key: str = "chelsea_man_city", output_video_path: str = None):
+    async def process_video(self, video_path: str, match_key: str = "chelsea_man_city", output_video_path: str = None, skip_frames: int = 1):
         """
         Process a video and return tracking data in JSON-serializable format.
         If output_video_path is provided, writes the annotated video to that path.
+        skip_frames: Process every N-th frame to speed up on CPU.
         """
         video = Video(input_path=video_path)
         fps = video.video_capture.get(cv2.CAP_PROP_FPS) or 30.0
@@ -115,10 +130,9 @@ class TrackingService:
         }
         
         import asyncio
-        for i, frame in enumerate(video):
-            if i % 10 == 0:
-                await asyncio.sleep(0.01) # Yield to event loop to prevent websocket timeout
-            
+        
+        # Define the synchronous processing for a single frame
+        def process_single_frame(frame, i, match, teams, player_tracker, ball_tracker, motion_estimator, tactical_projector, classifier):
             if i == 0:
                 match.reset_distance_tracking()
 
@@ -126,11 +140,6 @@ class TrackingService:
             players_det = get_player_detections(self.player_detector, frame)
             ball_det = get_ball_detections(self.ball_detector, frame)
             
-            # Detect court keypoints
-            court_keypoints = self.court_detector.get_court_keypoints([frame])
-            if court_keypoints:
-                tactical_projector.update_homography_from_keypoints(court_keypoints[0])
-
             # Update trackers
             coord_transformations = update_motion_estimator(motion_estimator=motion_estimator, detections=players_det + ball_det, frame=frame)
             
@@ -145,17 +154,15 @@ class TrackingService:
             ball = get_main_ball(ball_detections)
             players = Player.from_detections(detections=player_detections, teams=teams)
             match.update(players, ball, frame=frame)
-
-            # Draw annotations for output video
-            if video_writer:
+            
+            # Draw annotations if needed
+            annotated_frame = None
+            if output_video_path:
                 pil_frame = PIL.Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
-                
-                # Draw baseline (players and ball)
                 pil_frame = Player.draw_players(players, pil_frame, id=True, match=match)
                 if ball:
                     pil_frame = ball.draw(pil_frame)
                 
-                # Draw passes if enabled OR if we want metrics visualization
                 pass_list = match.passes
                 if pass_list:
                     from .soccer.pass_event import Pass
@@ -163,15 +170,9 @@ class TrackingService:
                         img=pil_frame, passes=pass_list, coord_transformations=coord_transformations
                     )
                 
-                # Draw active tackle attempts
                 pil_frame = match.draw_active_tackles(pil_frame, players)
-                
-                # Draw set pieces if detected
                 pil_frame = match.draw_active_set_piece(pil_frame)
-                
-                # Convert back and write
                 annotated_frame = cv2.cvtColor(np.array(pil_frame), cv2.COLOR_RGB2BGR)
-                video_writer.write(annotated_frame)
 
             tactical_positions = {}
             if tactical_projector.try_initialize(frame) and tactical_projector.ready:
@@ -187,39 +188,63 @@ class TrackingService:
                 "ball": None,
                 "possession": {
                     "team": match.team_possession.name if match.team_possession else None,
-                    "player_id": match.closest_player.player_id if match.closest_player else None,
+                    "player_id": int(match.closest_player.player_id) if (match.closest_player and match.closest_player.player_id is not None) else None,
                     "home_time": match.home.get_time_possession(match.fps),
                     "away_time": match.away.get_time_possession(match.fps),
                     "home_pct": int(match.home.get_percentage_possession(match.duration) * 100),
                     "away_pct": int(match.away.get_percentage_possession(match.duration) * 100)
                 },
-                "tactical_positions": tactical_positions,
+                "tactical_positions": make_serializable(tactical_positions),
                 "metrics": {
                     "home": {
-                        "passes": len(match.home.passes),
-                        "tackles": sum(1 for t in match.tackles if t.get('defender_team') == match.home.name),
-                        "interceptions": match.home.interceptions
+                        "passes": int(len(match.home.passes)),
+                        "tackles": int(sum(1 for t in match.tackles if t.get('defender_team') == match.home.name)),
+                        "interceptions": int(match.home.interceptions)
                     },
                     "away": {
-                        "passes": len(match.away.passes),
-                        "tackles": sum(1 for t in match.tackles if t.get('defender_team') == match.away.name),
-                        "interceptions": match.away.interceptions
+                        "passes": int(len(match.away.passes)),
+                        "tackles": int(sum(1 for t in match.tackles if t.get('defender_team') == match.away.name)),
+                        "interceptions": int(match.away.interceptions)
                     }
                 }
             }
             
             for p in players:
                 frame_data["players"].append({
-                    "id": p.player_id,
+                    "id": int(p.player_id) if p.player_id is not None else None,
                     "team": p.team.name if p.team else "unknown",
-                    "position": [float(val) for val in p.detection.points[0]] if p.detection else None
+                    "position": make_serializable(p.detection.points[0]) if p.detection else None
                 })
             
             if ball and ball.detection:
                 frame_data["ball"] = {
-                    "position": [float(val) for val in ball.detection.points[0]]
+                    "position": make_serializable(ball.detection.points[0])
                 }
                 
+            return frame_data, annotated_frame
+
+        for i, frame in enumerate(video):
+            # Skip frames if requested to speed up on CPU
+            if i % skip_frames != 0:
+                continue
+
+            # Every frame, we yield to the event loop so WebSockets can process ping/pong
+            # On slow CPUs like Hugging Face, we yield a bit longer to ensure stability
+            if i % 5 == 0:
+                await asyncio.sleep(0.01)
+            else:
+                await asyncio.sleep(0.001)
+            
+            # Run the heavy processing in a background thread to keep the event loop responsive
+            frame_data, annotated_frame = await asyncio.to_thread(
+                process_single_frame, 
+                frame, i, match, teams, player_tracker, ball_tracker, 
+                motion_estimator, tactical_projector, classifier
+            )
+            
+            if video_writer and annotated_frame is not None:
+                video_writer.write(annotated_frame)
+            
             results["frames"].append(frame_data)
             
             # Optional: limit frames for performance if needed, but making it much larger
@@ -248,17 +273,17 @@ class TrackingService:
                     shutil.move(temp_output_path, output_video_path)
         
         # Prepare final results with events
-        results["tackles"] = match.tackles
-        results["set_pieces"] = match.set_pieces
+        results["tackles"] = make_serializable(match.tackles)
+        results["set_pieces"] = make_serializable(match.set_pieces)
         
         # Serialize passes
         serialized_passes = []
         for p in match.passes:
             serialized_passes.append({
                 "team": p.team.name,
-                "start_bbox": p.start_ball_bbox.tolist() if isinstance(p.start_ball_bbox, np.ndarray) else p.start_ball_bbox,
-                "end_bbox": p.end_ball_bbox.tolist() if isinstance(p.end_ball_bbox, np.ndarray) else p.end_ball_bbox,
-                "successful": True # Logic for successful passes is implicit in match.passes
+                "start_bbox": make_serializable(p.start_ball_bbox),
+                "end_bbox": make_serializable(p.end_ball_bbox),
+                "successful": True
             })
         results["passes"] = serialized_passes
         

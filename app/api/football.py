@@ -17,6 +17,10 @@ router = APIRouter(prefix="/api/football", tags=["Football Analytics"])
 # Initialize tracking service
 tracking_service = TrackingService()
 
+def get_skip_frames():
+    """Determine how many frames to skip. Set to 1 to process every frame."""
+    return 1 # Process every frame as requested by user
+
 @router.post("/upload")
 async def upload_video(file: UploadFile = File(...)):
     """
@@ -78,7 +82,12 @@ async def track_video(file: UploadFile = File(...), match_key: str = "chelsea_ma
         logger.info(f"Processing tracking for: {file.filename} as {match_key}")
         
         # Process video
-        results = await tracking_service.process_video(temp_path, match_key=match_key, output_video_path=output_path)
+        results = await tracking_service.process_video(
+            temp_path, 
+            match_key=match_key, 
+            output_video_path=output_path,
+            skip_frames=get_skip_frames()
+        )
         
         # Add video URL to results
         results["video_url"] = f"/outputs/{output_filename}"
@@ -109,8 +118,12 @@ async def get_metrics(file: UploadFile = File(...), match_key: str = "chelsea_ma
             
         logger.info(f"Processing metrics for: {file.filename}")
         
-        # Process video without output path to speed up (if TrackingService supported it better, but we'll just run it)
-        results = await tracking_service.process_video(temp_path, match_key=match_key)
+        # Process video without output path to speed up
+        results = await tracking_service.process_video(
+            temp_path, 
+            match_key=match_key,
+            skip_frames=get_skip_frames()
+        )
         
         # Clean up
         os.remove(temp_path)
@@ -153,7 +166,12 @@ async def detect_set_piece(file: UploadFile = File(...), match_key: str = "chels
             
         logger.info(f"Processing set piece detection for: {file.filename}")
         
-        await tracking_service.process_video(temp_path, match_key=match_key, output_video_path=output_path)
+        await tracking_service.process_video(
+            temp_path, 
+            match_key=match_key, 
+            output_video_path=output_path,
+            skip_frames=get_skip_frames()
+        )
         
         os.remove(temp_path)
         
@@ -193,7 +211,8 @@ async def generate_report(file: UploadFile = File(...), match_key: str = "chelse
         results = await tracking_service.process_video(
             temp_path, 
             match_key=match_key, 
-            output_video_path=output_video_path
+            output_video_path=output_video_path,
+            skip_frames=get_skip_frames()
         )
         
         # 2. Generate Excel report
